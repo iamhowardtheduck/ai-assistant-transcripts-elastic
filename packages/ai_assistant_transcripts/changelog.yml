@@ -1,3 +1,11 @@
+- version: 0.3.1
+  changes:
+  - description: ML inference statistics - the default pipeline name prefixes contained a dot, which the Elasticsearch filter_path treats as a separator, so no pipeline statistics were collected. The request now filters on the part of each prefix before its first dot and matches the full prefix afterwards.
+    type: bugfix
+    link: https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic/pull/15
+  - description: New Business Analytics and Security screenshots showing both assistants.
+    type: enhancement
+    link: https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic/pull/15
 - version: 0.3.0
   changes:
   - description: Renamed from Claude Code Transcripts to AI Assistant Transcripts (package ai_assistant_transcripts) and merged with the Gemini CLI Transcripts package. One policy now has a switch for Claude Code transcripts, Gemini CLI transcripts and Claude Desktop logs; collect one or several. The transcript datasets keep their names (claude_code.transcript, gemini_cli.transcript, claude_desktop.log). Remove the claude_code_transcripts and gemini_cli_transcripts packages before installing this one.

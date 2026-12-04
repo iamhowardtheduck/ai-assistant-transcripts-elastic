@@ -37,7 +37,7 @@ Environment:
   CLOUD_ID                     Elastic Cloud Hosted alternative to ES_URL/KIBANA_URL (from the deployment page)
   ES_API_KEY                   base64 API key (preferred), or ES_USER + ES_PASSWORD
   CA_CERT                      optional path to a CA bundle; INSECURE=true skips TLS verification (testing only)
-  PKG_VERSION                  installed ai_assistant_transcripts package version (default 0.3.0; used for pipeline names)
+  PKG_VERSION                  installed ai_assistant_transcripts package version (default 0.3.1; used for pipeline names)
   MODELS_FILE                  your own copy of extras/models/models.json (sizing for your cluster)
   HF_TOKEN                     Hugging Face token, only for gated models
 """
@@ -61,7 +61,7 @@ ES, KB = os.environ.get("ES_URL", "").rstrip("/"), os.environ.get("KIBANA_URL", 
 if os.environ.get("CLOUD_ID") and not (ES and KB):
     _es, _kb = _from_cloud_id(os.environ["CLOUD_ID"])
     ES, KB = ES or _es, KB or _kb
-PKG_VERSION = os.environ.get("PKG_VERSION", "0.3.0")
+PKG_VERSION = os.environ.get("PKG_VERSION", "0.3.1")
 
 def _auth():
     if os.environ.get("ES_API_KEY"):

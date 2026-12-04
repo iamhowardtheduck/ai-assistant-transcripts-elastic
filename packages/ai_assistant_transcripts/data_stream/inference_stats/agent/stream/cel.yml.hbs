@@ -7,7 +7,10 @@ resource.ssl: {{ssl}}
 state:
   url: {{url}}
   api_key: {{api_key}}
-  pipeline_filter: "{{#each pipeline_prefix as |prefix|}},nodes.*.ingest.pipelines.{{prefix}}*{{/each}}"
+  pipeline_prefix:
+{{#each pipeline_prefix as |prefix|}}
+    - {{prefix}}
+{{/each}}
 redact:
   fields:
     - api_key
@@ -15,7 +18,7 @@ program: |
   get_request(state.url.trim_right("/") + "/_ml/trained_models/_stats?filter_path=trained_model_stats.model_id,trained_model_stats.deployment_stats").with({
     "Header": {"Authorization": ["ApiKey " + state.api_key]}
   }).do_request().as(mresp,
-  get_request(state.url.trim_right("/") + "/_nodes/stats/ingest?filter_path=nodes.*.name" + state.pipeline_filter).with({
+  get_request(state.url.trim_right("/") + "/_nodes/stats/ingest?filter_path=nodes.*.name" + state.pipeline_prefix.map(p, ",nodes.*.ingest.pipelines." + p.split(".")[0] + "*").join("")).with({
     "Header": {"Authorization": ["ApiKey " + state.api_key]}
   }).do_request().as(presp,
     (mresp.StatusCode == 200 && presp.StatusCode == 200) ?
@@ -28,8 +31,8 @@ program: |
           ) + (
             has(pb.nodes) ?
               zip(
-                pb.nodes.map(n, has(pb.nodes[n].ingest) && has(pb.nodes[n].ingest.pipelines) ? pb.nodes[n].ingest.pipelines.map(k, k) : []).flatten(),
-                pb.nodes.map(n, has(pb.nodes[n].ingest) && has(pb.nodes[n].ingest.pipelines) ? pb.nodes[n].ingest.pipelines.map(k, k) : []).flatten()
+                pb.nodes.map(n, has(pb.nodes[n].ingest) && has(pb.nodes[n].ingest.pipelines) ? pb.nodes[n].ingest.pipelines.map(k, k) : []).flatten().filter(k, state.pipeline_prefix.exists(p, k.startsWith(p))),
+                pb.nodes.map(n, has(pb.nodes[n].ingest) && has(pb.nodes[n].ingest.pipelines) ? pb.nodes[n].ingest.pipelines.map(k, k) : []).flatten().filter(k, state.pipeline_prefix.exists(p, k.startsWith(p)))
               ).map(name, {"kind": "pipeline", "pipeline_name": name, "raw": pb})
             : []
           )

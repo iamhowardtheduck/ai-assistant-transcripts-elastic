@@ -34,7 +34,7 @@ streams:
   - name: pipeline_prefix
     type: text
     title: Pipeline name prefixes
-    description: 'Ingest pipelines whose statistics are collected: the transcript pipelines of both assistants.'
+    description: 'Ingest pipelines whose statistics are collected: those whose name starts with one of these prefixes.'
     multi: true
     required: true
     show_user: false
