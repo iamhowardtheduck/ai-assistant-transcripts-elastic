@@ -1,7 +1,7 @@
 format_version: 3.6.0
 name: ai_assistant_transcripts
 title: AI Assistant Transcripts
-version: 0.3.2
+version: 0.3.3
 description: Collect Claude Code and Gemini CLI session transcripts and Claude Desktop logs from disk with Elastic Agent. Each assistant has its own switch. Events are mapped to ECS and gen_ai.*, secrets are redacted at ingest, and human prompts can optionally be embedded and classified by ML models (on CPU, or on your own GPU).
 type: integration
 categories:

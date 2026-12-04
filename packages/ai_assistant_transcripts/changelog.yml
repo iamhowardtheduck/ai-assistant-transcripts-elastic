@@ -1,3 +1,11 @@
+- version: 0.3.3
+  changes:
+  - description: Secret redaction hardened in all three pipelines, with the scanner reviewed in elastic/integrations#22450. Credentials under a JSON key that names one ("password", "token", "client_secret" and similar) are redacted, including in escaped JSON and in parsed tool inputs. Quoted values are read to their closing quote and long values to their real end. Secrets used as map keys are redacted. Content nested too deep to scan is cut instead of kept.
+    type: bugfix
+    link: https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic/pull/15
+  - description: Claude Desktop logs use the pipeline reviewed upstream. event.timezone is now a numeric offset, and JSON-RPC errors are parsed into claude_desktop.mcp.error.
+    type: enhancement
+    link: https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic/pull/15
 - version: 0.3.2
   changes:
   - description: Secret redaction also catches Elasticsearch API keys (the base64 "encoded" form, verified by decoding it to id:key) and Elastic Cloud API keys (essu_ prefix), as type elastic_api_key, in the Claude Code, Gemini CLI and Claude Desktop pipelines.

@@ -121,7 +121,7 @@ Alternatively, download `ai_assistant_transcripts-<version>.zip` from the GitHub
 ```bash
 go install github.com/elastic/elastic-package@latest
 cd packages/ai_assistant_transcripts
-elastic-package lint && elastic-package build      # -> build/packages/ai_assistant_transcripts-0.3.2.zip
+elastic-package lint && elastic-package build      # -> build/packages/ai_assistant_transcripts-0.3.3.zip
 ```
 
 ### 2. Upload it to Kibana
@@ -130,7 +130,7 @@ elastic-package lint && elastic-package build      # -> build/packages/ai_assist
 curl -X POST "$KIBANA_URL/api/fleet/epm/packages" \
   -H "Authorization: ApiKey $ES_API_KEY" -H 'kbn-xsrf: true' \
   -H 'Content-Type: application/zip' \
-  --data-binary @build/packages/ai_assistant_transcripts-0.3.2.zip
+  --data-binary @build/packages/ai_assistant_transcripts-0.3.3.zip
 ```
 
 This installs the index templates, the ingest pipelines (`logs-claude_code.transcript-<ver>` and `logs-gemini_cli.transcript-<ver>`, each with `…-inference` and `…-classify`, plus `logs-claude_desktop.log-<ver>`) and the four dashboards (Business Analytics, Security, ML Inference Admin, ML Job Health & Remediation). `elastic-package install --zip <file>` does the same against the stack configured for elastic-package.

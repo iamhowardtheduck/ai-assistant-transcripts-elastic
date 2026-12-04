@@ -783,6 +783,8 @@ POST _security/api_key
 | @timestamp | Event timestamp. | date |
 | claude_desktop.log_file |  | keyword |
 | claude_desktop.mcp.direction |  | keyword |
+| claude_desktop.mcp.error.code |  | keyword |
+| claude_desktop.mcp.error.message |  | match_only_text |
 | claude_desktop.mcp.id |  | keyword |
 | claude_desktop.mcp.method |  | keyword |
 | claude_desktop.mcp.payload |  | object |

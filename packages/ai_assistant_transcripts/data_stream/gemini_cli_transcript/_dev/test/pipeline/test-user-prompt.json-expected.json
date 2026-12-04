@@ -186,6 +186,94 @@
             "user": {
                 "name": "Bob"
             }
+        },
+        {
+            "@timestamp": "2026-11-14T10:00:00.000Z",
+            "ai_assistant": {
+                "human_prompt": true,
+                "product": "gemini_cli",
+                "project": "shop",
+                "secrets": {
+                    "count": 4,
+                    "findings": [
+                        {
+                            "length": 12,
+                            "type": "password"
+                        },
+                        {
+                            "length": 11,
+                            "type": "secret_field"
+                        },
+                        {
+                            "length": 19,
+                            "type": "env_secret"
+                        },
+                        {
+                            "length": 316,
+                            "type": "basic_auth_cli"
+                        }
+                    ],
+                    "redacted": true,
+                    "types": [
+                        "password",
+                        "secret_field",
+                        "env_secret",
+                        "basic_auth_cli"
+                    ]
+                }
+            },
+            "data_stream": {
+                "dataset": "gemini_cli.transcript",
+                "namespace": "default",
+                "type": "logs"
+            },
+            "ecs": {
+                "version": "9.3.0"
+            },
+            "event": {
+                "action": "user-prompt",
+                "id": "redaction-gaps-1",
+                "kind": "event"
+            },
+            "gemini_cli": {
+                "content": [
+                    {
+                        "text": "config is {\"password\":\"[REDACTED:password]\",\"token\":\"${API_TOKEN}\",\"client_secret\":\"[REDACTED:secret_field]\"} then export DB_PASSWORD=\"[REDACTED:env_secret]\" and curl -u alice:[REDACTED:basic_auth_cli] https://example.test and the hash 9f86d081884c7d659a2f9a2f0a0b3c5d7e9f1a2b3c4d5e6f708192a3b4c5d6e7"
+                    }
+                ],
+                "id": "redaction-gaps-1",
+                "session_kind": "main",
+                "type": "user"
+            },
+            "gen_ai": {
+                "conversation": {
+                    "id": "session-2026-11-14T10-00-3f1c2b7e"
+                },
+                "operation": {
+                    "name": "chat"
+                },
+                "provider": {
+                    "name": "gcp.gemini"
+                },
+                "system": "gcp.gemini"
+            },
+            "log": {
+                "file": {
+                    "path": "/home/alice/.gemini/tmp/shop/chats/session-2026-11-14T10-00-3f1c2b7e.jsonl"
+                }
+            },
+            "message": "config is {\"password\":\"[REDACTED:password]\",\"token\":\"${API_TOKEN}\",\"client_secret\":\"[REDACTED:secret_field]\"} then export DB_PASSWORD=\"[REDACTED:env_secret]\" and curl -u alice:[REDACTED:basic_auth_cli] https://example.test and the hash 9f86d081884c7d659a2f9a2f0a0b3c5d7e9f1a2b3c4d5e6f708192a3b4c5d6e7",
+            "related": {
+                "user": [
+                    "alice"
+                ]
+            },
+            "service": {
+                "name": "gemini-cli"
+            },
+            "user": {
+                "name": "alice"
+            }
         }
     ]
 }

@@ -266,59 +266,481 @@ processors:
     description: Detect and redact secrets in message, message.content and wireToolInputs (type + length only)
     tag: redact-secrets
     source: |
-      // Deterministic secrets scan + redaction for every transcript line. Records type + length only; values are replaced with [REDACTED:<type>].
-      // Error messages are never copied (Painless regex errors echo the input text).
+      // plausible() decides whether a captured value looks like a real secret rather than a
+      // placeholder or prose: stop words ("required", "your", ...), template variables ($VAR,
+      // <value>, {value}, %VAR%), paths, masks such as **** or xxxx, and our own
+      // [REDACTED:...] marker are rejected. With strong set, the value must also contain a
+      // digit or symbol; this is used for the plain-language "password is X" pattern.
       boolean plausible(String v, List stop, boolean strong) {
-        if (v == null) { return false; }
+        if (v == null) {
+          return false;
+        }
         String s = v.trim();
-        while (s.length() > 0 && ".,;:!?)]}'\"`".indexOf(s.substring(s.length() - 1)) >= 0) { s = s.substring(0, s.length() - 1); }
-        if (s.length() < 4) { return false; }
-        if (stop.contains(s.toLowerCase())) { return false; }
-        if (s.startsWith('[REDACTED')) { return false; }   // our own redaction marker
+        while (s.length() > 0 && ".,;:!?)]}'\"`".indexOf(s.substring(s.length() - 1)) >= 0) {
+          s = s.substring(0, s.length() - 1);
+        }
+        if (s.length() < 4) {
+          return false;
+        }
+        if (stop.contains(s.toLowerCase())) {
+          return false;
+        }
+        if (s.startsWith('[REDACTED')) {
+          return false;
+        }
+
+        // A leading $ < { % / ~ or . marks a variable, placeholder or path.
         char c0 = s.charAt(0);
-        if (c0 == (char) 36 || c0 == (char) 60 || c0 == (char) 123 || c0 == (char) 37 || c0 == (char) 47 || c0 == (char) 126 || c0 == (char) 46) { return false; } // $ < { % / ~ .
+        if (c0 == (char) 36 || c0 == (char) 60 || c0 == (char) 123 || c0 == (char) 37
+            || c0 == (char) 47 || c0 == (char) 126 || c0 == (char) 46) {
+          return false;
+        }
+
+        // A value made only of * x X or . is a mask.
         boolean allMask = true;
-        for (int i = 0; i < s.length(); i++) { char ch = s.charAt(i); if (ch != (char) 42 && ch != (char) 120 && ch != (char) 88 && ch != (char) 46) { allMask = false; break; } } // * x X .
-        if (allMask) { return false; }
-        if (!strong) { return true; }
-        for (int i = 0; i < s.length(); i++) { if (!Character.isLetter(s.charAt(i))) { return true; } }   // needs a digit or symbol
+        for (int i = 0; i < s.length(); i++) {
+          char ch = s.charAt(i);
+          if (ch != (char) 42 && ch != (char) 120 && ch != (char) 88 && ch != (char) 46) {
+            allMask = false;
+            break;
+          }
+        }
+        if (allMask) {
+          return false;
+        }
+
+        if (!strong) {
+          return true;
+        }
+        for (int i = 0; i < s.length(); i++) {
+          if (!Character.isLetter(s.charAt(i))) {
+            return true;
+          }
+        }
         return false;
       }
-      boolean mixed(String v) {
-        boolean d = false; boolean l = false;
-        for (int i = 0; i < v.length(); i++) { char ch = v.charAt(i); if (Character.isDigit(ch)) { d = true; } else if (Character.isLetter(ch)) { l = true; } }
-        return d && l;
-      }
-      void hit(List f, List seen, String type, String raw) {
-        String val = raw.trim();
-        while (val.length() > 0 && ".,;:!?)]}'\"`".indexOf(val.substring(val.length() - 1)) >= 0) { val = val.substring(0, val.length() - 1); }
-        int minLen = (type == 'password' || type == 'sudo_password') ? 4 : 6;   // weak, context-free types need longer values
-        if (val.length() < minLen || seen.contains(val)) { return; }   // de-duplicate by value: first (most specific) type wins
-        seen.add(val);                                              // in-memory only, used for replacement
-        Map m = new HashMap(); m.put('type', type); m.put('length', val.length()); f.add(m);
+
+      // keyPlausible() is the check for a value whose key names a credential, such as
+      // "password": "...". The key already says that the value is a secret, so a leading
+      // $ / % or ~ does not make it a variable or a path: only a complete placeholder
+      // ($VAR and %VAR% in upper case, ${...}, <value>, {value}, {{value}}), a mask, a stop word or our own
+      // [REDACTED:...] marker is rejected.
+      boolean keyPlausible(String v, List stop) {
+        if (v == null || v.length() < 4) {
+          return false;
+        }
+        if (stop.contains(v.trim().toLowerCase()) || v.startsWith('[REDACTED')) {
+          return false;
+        }
+        if (v =~ /^(?:\$[A-Z_][A-Z0-9_]*|\$\{[^{}]*\}|<[^<>]*>|\{\{?[^{}]*\}\}?|%[A-Z_][A-Z0-9_]*%|[*xX.]+)$/) {
+          return false;
+        }
+        return true;
       }
 
+      // mixed() is true when a value has both a letter and a digit.
+      boolean mixed(String v) {
+        boolean d = false;
+        boolean l = false;
+        for (int i = 0; i < v.length(); i++) {
+          char ch = v.charAt(i);
+          if (Character.isDigit(ch)) {
+            d = true;
+          } else if (Character.isLetter(ch)) {
+            l = true;
+          }
+        }
+        return d && l;
+      }
+
+      // hit() records one finding. Values are de-duplicated, so the first (most specific)
+      // type to claim a value wins. The value itself is kept only in memory, in seen, for
+      // the replacement step; the finding records its type and length.
+      // hit() trims trailing punctuation from values found in free text; hitExact() is used
+      // when the value's boundaries are known, as for a JSON string.
+      void hit(List f, List seen, String type, String raw) {
+        String val = raw.trim();
+        while (val.length() > 0 && ".,;:!?)]}'\"`".indexOf(val.substring(val.length() - 1)) >= 0) {
+          val = val.substring(0, val.length() - 1);
+        }
+        hitExact(f, seen, type, val);
+      }
+
+      void hitExact(List f, List seen, String type, String val) {
+        // Weak, context-free types need longer values.
+        int minLen = (type == 'password' || type == 'sudo_password') ? 4 : 6;
+        if (val.length() < minLen || seen.contains(val)) {
+          return;
+        }
+        seen.add(val);
+        Map m = new HashMap();
+        m.put('type', type);
+        m.put('length', val.length());
+        f.add(m);
+      }
+
+      // variant() adds another written form of a found value (such as its raw, escaped JSON
+      // text) to the values to replace. It is marked as a variant so that it is not counted
+      // as a separate finding.
+      void variant(List f, List seen, String type, String val) {
+        if (val.length() < 4 || seen.contains(val)) {
+          return;
+        }
+        seen.add(val);
+        Map m = new HashMap();
+        m.put('type', type);
+        m.put('variant', true);
+        f.add(m);
+      }
+
+      // unescapeOne() decodes the JSON escape sequence that starts with the backslash at
+      // t[i], appends the decoded character to sb, and returns the index after the sequence.
+      int unescapeOne(String t, int i, StringBuilder sb) {
+        char e = t.charAt(i + 1);
+        if (e == (char) 110) {
+          sb.append((char) 10);
+        } else if (e == (char) 116) {
+          sb.append((char) 9);
+        } else if (e == (char) 114) {
+          sb.append((char) 13);
+        } else if (e == (char) 98) {
+          sb.append((char) 8);
+        } else if (e == (char) 102) {
+          sb.append((char) 12);
+        } else if (e == (char) 117 && i + 5 < t.length()) {
+          try {
+            sb.append((char) Integer.parseInt(t.substring(i + 2, i + 6), 16));
+            return i + 6;
+          } catch (NumberFormatException x) {
+            sb.append(e);
+          }
+        } else {
+          // \" \\ \/ and anything else: the character itself.
+          sb.append(e);
+        }
+        return i + 2;
+      }
+
+      // jsonString() reads a JSON string value from t, starting at i (just after its opening
+      // quote) and following escapes up to the closing quote, or to the end of t when the
+      // line was cut short. It returns the decoded value and the index of the closing quote.
+      List jsonString(String t, int i) {
+        StringBuilder sb = new StringBuilder();
+        int n = t.length();
+        while (i < n) {
+          char c = t.charAt(i);
+          if (c == (char) 34) {
+            break;
+          }
+          if (c == (char) 92 && i + 1 < n) {
+            i = unescapeOne(t, i, sb);
+          } else {
+            sb.append(c);
+            i++;
+          }
+        }
+        return [sb.toString(), i];
+      }
+
+      // jsonEscape() escapes a value the way JSON.stringify does: quote, backslash and
+      // control characters. A value found decoded (in the parsed payload) is written escaped
+      // in message, so both forms must be replaced.
+      String jsonEscape(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+          char c = s.charAt(i);
+          if (c == (char) 34 || c == (char) 92) {
+            sb.append((char) 92);
+            sb.append(c);
+          } else if (c == (char) 10) {
+            sb.append('\\n');
+          } else if (c == (char) 13) {
+            sb.append('\\r');
+          } else if (c == (char) 9) {
+            sb.append('\\t');
+          } else if (c == (char) 8) {
+            sb.append('\\b');
+          } else if (c == (char) 12) {
+            sb.append('\\f');
+          } else if (c < (char) 32) {
+            String h = Integer.toHexString((int) c);
+            sb.append('\\u');
+            sb.append('0000'.substring(h.length()));
+            sb.append(h);
+          } else {
+            sb.append(c);
+          }
+        }
+        return sb.toString();
+      }
+
+      // escapedJsonString() is jsonString() for JSON that is itself written inside a JSON
+      // string (\"key\": \"value\"). It starts at i, just after the opening \", undoes the
+      // outer level of escaping one character at a time and stops at the closing \". It
+      // returns the decoded value and the index in t where the value ends, so that the
+      // caller can also take the value exactly as it is written in the line.
+      List escapedJsonString(String t, int i) {
+        StringBuilder inner = new StringBuilder();
+        StringBuilder one = new StringBuilder();
+        int n = t.length();
+        boolean innerEscape = false;
+        while (i < n) {
+          int next = i + 1;
+          char c = t.charAt(i);
+          if (c == (char) 92 && i + 1 < n) {
+            one.setLength(0);
+            next = unescapeOne(t, i, one);
+            c = one.charAt(0);
+          }
+          if (innerEscape) {
+            innerEscape = false;
+          } else if (c == (char) 92) {
+            innerEscape = true;
+          } else if (c == (char) 34) {
+            break;
+          }
+          inner.append(c);
+          i = next;
+        }
+        return [jsonString(inner.toString(), 0).get(0), i];
+      }
+
+      // valueEnd() returns the index where an unquoted value that starts at i ends: at
+      // whitespace, at one of the delimiter characters, or at the end of the text. The
+      // context patterns use a short window only to find where a value starts; the value
+      // is then read to its real end, however long it is.
+      int valueEnd(String t, int i, String delims) {
+        int n = t.length();
+        while (i < n) {
+          char c = t.charAt(i);
+          if (Character.isWhitespace(c) || delims.indexOf(t.substring(i, i + 1)) >= 0) {
+            break;
+          }
+          i++;
+        }
+        return i;
+      }
+
+      // readValue() reads the value that starts at i and returns [value, raw, quoted].
+      // A value in "double quotes" or \"escaped quotes\" is read to its closing quote,
+      // following escapes; raw is then the value as written in the line. A value in
+      // 'single quotes' is read to the next single quote. A quoted value with no closing
+      // quote runs to the end of the text, so that a line that was cut short does not keep
+      // the rest of a secret. Any other value ends as valueEnd() describes.
+      List readValue(String t, int i, String delims) {
+        int n = t.length();
+        if (i >= n) {
+          return [null, null, false];
+        }
+        char c = t.charAt(i);
+        if (c == (char) 34) {
+          List r = jsonString(t, i + 1);
+          return [r.get(0), t.substring(i + 1, (int) r.get(1)), true];
+        }
+        if (c == (char) 92 && i + 1 < n && t.charAt(i + 1) == (char) 34) {
+          List r = escapedJsonString(t, i + 2);
+          return [r.get(0), t.substring(i + 2, (int) r.get(1)), true];
+        }
+        if (c == (char) 39) {
+          int e = t.indexOf("'", i + 1);
+          if (e < 0) {
+            e = n;
+          }
+          return [t.substring(i + 1, e), null, true];
+        }
+        return [t.substring(i, valueEnd(t, i, delims)), null, false];
+      }
+
+      // contextHit() records a value returned by readValue(). A quoted value is recorded
+      // exactly, together with its written form; an unquoted one goes through hit(), which
+      // trims trailing punctuation.
+      void contextHit(List f, List seen, List stop, String type, List r, int minLen) {
+        String val = (String) r.get(0);
+        if (val == null || val.length() < minLen || !plausible(val, stop, false)) {
+          return;
+        }
+        if ((boolean) r.get(2)) {
+          hitExact(f, seen, type, val);
+          if (r.get(1) != null) {
+            variant(f, seen, type, (String) r.get(1));
+          }
+        } else {
+          hit(f, seen, type, val);
+        }
+      }
+
+      // findAll() records every match of a fixed-format pattern. Each pattern runs in its own
+      // try/catch so a pattern that fails (for example, on the regex complexity limit) only
+      // adds its name to errs. The exception message is not kept, because Painless regex
+      // errors echo the input text.
+      void findAll(String text, Pattern p, int group, String type, String name,
+                   List f, List seen, List errs) {
+        try {
+          Matcher m = p.matcher(text);
+          while (m.find()) {
+            hit(f, seen, type, m.group(group));
+          }
+        } catch (Exception e) {
+          errs.add(name);
+        }
+      }
+
+      // sensitiveKey() is true when a field or JSON key names a credential. The key is
+      // lowercased and stripped of _ - and . first, so apiKey, api_key and API-KEY all match.
+      boolean sensitiveKey(def k, def params) {
+        if (k == null) {
+          return false;
+        }
+        String n = k.toString().toLowerCase().replace('_', '').replace('-', '').replace('.', '');
+        if (params.secret_keys.contains(n)) {
+          return true;
+        }
+        for (def sfx : params.secret_key_suffixes) {
+          if (n.endsWith((String) sfx)) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      String keyType(def k) {
+        String n = k.toString().toLowerCase();
+        return (n.indexOf('pass') >= 0 || n.indexOf('pwd') >= 0) ? 'password' : 'secret_field';
+      }
+
+      // keyHit() records the string value of a map entry whose key names a credential.
+      void keyHit(List f, List seen, def k, def v, def params) {
+        if (!(v instanceof String) || !sensitiveKey(k, params)) {
+          return;
+        }
+        // The whole value is the secret, whatever its length.
+        String s = (String) v;
+        if (!keyPlausible(s, params.stop)) {
+          return;
+        }
+        hitExact(f, seen, keyType(k), s);
+      }
+
+      // scan() finds credentials in one string and records each one with hit().
+      //
+      // Intent: catch secrets that end up in log lines and MCP messages (pasted tokens,
+      // connection strings, CLI flags, "the password is ..." in prose) with few false
+      // positives, and never fail the document because of the scan.
+      //
+      // Approach, from most to least specific. Because hit() de-duplicates by value, a value
+      // keeps the type of the first pattern that found it.
+      //   1. Fixed-format tokens with a distinctive prefix or shape: cloud and SaaS API keys,
+      //      PEM private key blocks, JWTs and Authorization headers. One regex each.
+      //   2. JSON "key": "value" pairs, including backslash-escaped JSON, where the key names
+      //      a credential (params.secret_keys and params.secret_key_suffixes).
+      //   3. Context patterns: NAME=value with NAME containing PASSWORD, SECRET, TOKEN or
+      //      API_KEY; echo ... | sudo -S; curl "user = name:pass" configs; -u/--user CLI
+      //      credentials; plain-language "password is X"; and scheme://user:pass@host URLs.
+      //      These find a keyword with indexOf and run a short, anchored regex on a bounded
+      //      window after it, instead of one unanchored regex over the whole text. That keeps
+      //      the cost linear in the text length and avoids backtracking on long lines.
+      // Captured values from groups 2 and 3 must also pass plausible().
       void scan(String text, List f, List seen, List errs, def params) {
-        if (text == null || text.length() < 4) { return; }
+        if (text == null || text.length() < 4) {
+          return;
+        }
         List stop = params.stop;
         def m;
-        try { m = /A(?:KIA|SIA|BIA|CCA)[0-9A-Z]{16}/.matcher(text); while (m.find()) { hit(f, seen, 'aws_access_key', m.group()); } } catch (Exception e) { errs.add('aws_access_key'); }
-        try { m = /(?i)aws[_ \-]?secret[_ \-]?(?:access[_ \-]?)?key["']?\s?[=:]\s?['"]?([A-Za-z0-9\/+=]{40})(?![A-Za-z0-9\/+=])/.matcher(text); while (m.find()) { hit(f, seen, 'aws_secret_key', m.group(1)); } } catch (Exception e) { errs.add('aws_secret_key'); }
-        try { m = /gh[pousr]_[A-Za-z0-9]{36}/.matcher(text); while (m.find()) { hit(f, seen, 'github_token', m.group()); } } catch (Exception e) { errs.add('github_token'); }
-        try { m = /github_pat_[A-Za-z0-9_]{60,}/.matcher(text); while (m.find()) { hit(f, seen, 'github_token', m.group()); } } catch (Exception e) { errs.add('github_pat'); }
-        try { m = /glpat-[A-Za-z0-9_\-]{20,}/.matcher(text); while (m.find()) { hit(f, seen, 'gitlab_token', m.group()); } } catch (Exception e) { errs.add('gitlab_token'); }
-        try { m = /xox[abposr]-[A-Za-z0-9\-]{10,}/.matcher(text); while (m.find()) { hit(f, seen, 'slack_token', m.group()); } } catch (Exception e) { errs.add('slack_token'); }
-        try { m = /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/]{20,}/.matcher(text); while (m.find()) { hit(f, seen, 'slack_webhook', m.group()); } } catch (Exception e) { errs.add('slack_webhook'); }
-        try { m = /sk-ant-[A-Za-z0-9_\-]{20,}/.matcher(text); while (m.find()) { hit(f, seen, 'anthropic_api_key', m.group()); } } catch (Exception e) { errs.add('anthropic_api_key'); }
-        try { m = /(?<![A-Za-z0-9])sk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_\-]{32,}/.matcher(text); while (m.find()) { hit(f, seen, 'openai_api_key', m.group()); } } catch (Exception e) { errs.add('openai_api_key'); }
-        try { m = /AIza[0-9A-Za-z_\-]{35}/.matcher(text); while (m.find()) { hit(f, seen, 'google_api_key', m.group()); } } catch (Exception e) { errs.add('google_api_key'); }
-        try { m = /(?<![A-Za-z0-9_])essu_[A-Za-z0-9+\/=_\-]{32,}/.matcher(text); while (m.find()) { hit(f, seen, 'elastic_api_key', m.group()); } } catch (Exception e) { errs.add('elastic_cloud_api_key'); }
-        try { m = /(?<![A-Za-z0-9+\/=])[A-Za-z0-9+\/]{56,64}={0,2}(?![A-Za-z0-9+\/=])/.matcher(text); while (m.find()) { String d = null; try { d = m.group().decodeBase64(); } catch (Exception e) { d = null; } if (d != null && d =~ /^[A-Za-z0-9_\-]{20,22}:[A-Za-z0-9_\-]{22}$/) { hit(f, seen, 'elastic_api_key', m.group()); } } } catch (Exception e) { errs.add('elastic_api_key'); }
-        try { m = /[sr]k_live_[0-9A-Za-z]{24,}/.matcher(text); while (m.find()) { hit(f, seen, 'stripe_key', m.group()); } } catch (Exception e) { errs.add('stripe_key'); }
-        try { m = /-----BEGIN ((?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?)-----[\s\S]*?(?:-----END \1-----|$)/.matcher(text); while (m.find()) { hit(f, seen, 'private_key', m.group()); } } catch (Exception e) { errs.add('private_key'); }
-        try { m = /eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}/.matcher(text); while (m.find()) { hit(f, seen, 'jwt', m.group()); } } catch (Exception e) { errs.add('jwt'); }
-        try { m = /(?i)authorization\s?[:=]\s?['"]?(?:apikey|bearer|basic) ([A-Za-z0-9+\/=._\-]{16,})/.matcher(text); while (m.find()) { hit(f, seen, 'auth_header', m.group(1)); } } catch (Exception e) { errs.add('auth_header'); }
-        // NAME=value / "NAME": "value" where NAME contains PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|APIKEY (indexOf + anchored window)
+
+        // 1. Fixed-format tokens.
+        findAll(text, /A(?:KIA|SIA|BIA|CCA)[0-9A-Z]{16}/, 0,
+            'aws_access_key', 'aws_access_key', f, seen, errs);
+        findAll(text, /(?i)aws[_ \-]?secret[_ \-]?(?:access[_ \-]?)?key["']?\s?[=:]\s?['"]?([A-Za-z0-9\/+=]{40})(?![A-Za-z0-9\/+=])/, 1,
+            'aws_secret_key', 'aws_secret_key', f, seen, errs);
+        findAll(text, /gh[pousr]_[A-Za-z0-9]{36}/, 0,
+            'github_token', 'github_token', f, seen, errs);
+        findAll(text, /github_pat_[A-Za-z0-9_]{60,}/, 0,
+            'github_token', 'github_pat', f, seen, errs);
+        findAll(text, /glpat-[A-Za-z0-9_\-]{20,}/, 0,
+            'gitlab_token', 'gitlab_token', f, seen, errs);
+        findAll(text, /xox[abposr]-[A-Za-z0-9\-]{10,}/, 0,
+            'slack_token', 'slack_token', f, seen, errs);
+        findAll(text, /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/]{20,}/, 0,
+            'slack_webhook', 'slack_webhook', f, seen, errs);
+        findAll(text, /sk-ant-[A-Za-z0-9_\-]{20,}/, 0,
+            'anthropic_api_key', 'anthropic_api_key', f, seen, errs);
+        findAll(text, /(?<![A-Za-z0-9])sk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_\-]{32,}/, 0,
+            'openai_api_key', 'openai_api_key', f, seen, errs);
+        findAll(text, /AIza[0-9A-Za-z_\-]{35}/, 0,
+            'google_api_key', 'google_api_key', f, seen, errs);
+        findAll(text, /(?<![A-Za-z0-9_])essu_[A-Za-z0-9+\/=_\-]{32,}/, 0,
+            'elastic_api_key', 'elastic_cloud_api_key', f, seen, errs);
+        // An Elasticsearch API key in its encoded form is base64 of id:key. Decode each
+        // candidate and redact it only when it has that shape, so that hashes and other
+        // base64 of the same length are left alone.
+        try {
+          Matcher keyMatcher = /(?<![A-Za-z0-9+\/=])[A-Za-z0-9+\/]{56,64}={0,2}(?![A-Za-z0-9+\/=])/.matcher(text);
+          while (keyMatcher.find()) {
+            String decoded = null;
+            try {
+              decoded = keyMatcher.group().decodeBase64();
+            } catch (Exception e) {
+              decoded = null;
+            }
+            if (decoded != null && decoded =~ /^[A-Za-z0-9_\-]{20,22}:[A-Za-z0-9_\-]{22}$/) {
+              hit(f, seen, 'elastic_api_key', keyMatcher.group());
+            }
+          }
+        } catch (Exception e) {
+          errs.add('elastic_api_key');
+        }
+        findAll(text, /[sr]k_live_[0-9A-Za-z]{24,}/, 0,
+            'stripe_key', 'stripe_key', f, seen, errs);
+        // The whole PEM block: BEGIN line, optional headers, base64 body (raw or with
+        // escaped \r\n newlines, as in JSON text) and END line.
+        findAll(text, /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:(?:\\r)?(?:\\n|\r?\n)[A-Za-z\-]{2,16}: ?[^\r\n\\]*)*(?:[A-Za-z0-9+\/=\r\n]|\\[rn])*(?:-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----)?/, 0,
+            'private_key', 'private_key', f, seen, errs);
+        findAll(text, /eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}/, 0,
+            'jwt', 'jwt', f, seen, errs);
+        findAll(text, /(?i)authorization\s?[:=]\s?['"]?(?:apikey|bearer|basic) ([A-Za-z0-9+\/=._\-]{16,})/, 1,
+            'auth_header', 'auth_header', f, seen, errs);
+
+        // 2. "key": "value" in JSON text where the key names a credential, including JSON
+        // that is itself escaped inside a string (\"key\": \"value\"). The regex finds only the
+        // key and the opening quote of the value; jsonString() then reads the value up to its
+        // closing quote, following escapes, so a value with spaces, escaped quotes or any
+        // length is redacted whole.
+        try {
+          m = /\\?"([A-Za-z0-9_.\-]{1,64})\\?"\s{0,8}:\s{0,8}(\\?)"/.matcher(text);
+          while (m.find()) {
+            String key = m.group(1);
+            if (!sensitiveKey(key, params)) {
+              continue;
+            }
+            int vs = m.end();
+            String val;
+            String raw = null;
+            if (m.group(2).isEmpty()) {
+              List r = jsonString(text, vs);
+              val = (String) r.get(0);
+              raw = text.substring(vs, (int) r.get(1));
+            } else {
+              // Escaped JSON: read the value through one level of escaping.
+              List r = escapedJsonString(text, vs);
+              val = (String) r.get(0);
+              raw = text.substring(vs, (int) r.get(1));
+            }
+            if (keyPlausible(val, stop)) {
+              hitExact(f, seen, keyType(key), val);
+              // The value as written in the line, which may use escapes such as A.
+              if (raw != null) {
+                variant(f, seen, keyType(key), raw);
+              }
+            }
+          }
+        } catch (Exception e) {
+          errs.add('json_secret_field');
+        }
+
+        // 3a. NAME=value or "NAME": "value", where NAME is an upper-case identifier that
+        // contains one of params.env_keywords. The identifier is widened around the
+        // keyword by hand; an anchored regex on a short window then finds where the value
+        // starts, and readValue() reads it to its end, quoted or not.
         try {
           int tl = text.length();
           for (def kwd : params.env_keywords) {
@@ -326,19 +748,52 @@ processors:
             int from = 0;
             while (true) {
               int p = text.indexOf(kw, from);
-              if (p < 0) { break; }
+              if (p < 0) {
+                break;
+              }
               from = p + kw.length();
-              int s0 = p; while (s0 > 0) { char ch = text.charAt(s0 - 1); if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) { s0--; } else { break; } }
-              int e0 = from; while (e0 < tl) { char ch = text.charAt(e0); if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) { e0++; } else { break; } }
-              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) { continue; }   // part of a lowercase/mixed word
+
+              // Widen to the whole identifier: A-Z, 0-9 and _ on both sides.
+              int s0 = p;
+              while (s0 > 0) {
+                char ch = text.charAt(s0 - 1);
+                if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) {
+                  s0--;
+                } else {
+                  break;
+                }
+              }
+              int e0 = from;
+              while (e0 < tl) {
+                char ch = text.charAt(e0);
+                if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) {
+                  e0++;
+                } else {
+                  break;
+                }
+              }
+              // Skip a keyword inside a lowercase or mixed-case word.
+              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) {
+                continue;
+              }
               from = e0;
-              int we = e0 + 120; if (we > tl) { we = tl; }
-              m = /^['"]? ?[=:] ?['"]?([^\s'",}]{4,})/.matcher(text.substring(e0, we));
-              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'env_secret', m.group(1)); }
+
+              int we = e0 + 16;
+              if (we > tl) {
+                we = tl;
+              }
+              m = /^(?:\\?['"])? ?[=:] ?/.matcher(text.substring(e0, we));
+              if (m.find()) {
+                contextHit(f, seen, stop, 'env_secret', readValue(text, e0 + m.end(), '\'",}'), 4);
+              }
             }
           }
-        } catch (Exception e) { errs.add('env_secret'); }
-        // inline NAME=value where NAME ends in PW / PASS / PWD (RPW='x' ./script, export DB_PASS=x); '=' only, never the shell's own PWD/OLDPWD
+        } catch (Exception e) {
+          errs.add('env_secret');
+        }
+
+        // 3a2. Inline NAME=value where NAME ends in PW, PASS or PWD (RPW='x' ./script,
+        // export DB_PASS=x). Only with =, and never the shell's own PWD and OLDPWD.
         try {
           int tl = text.length();
           for (def kwd : params.env_short) {
@@ -346,24 +801,95 @@ processors:
             int from = 0;
             while (true) {
               int p = text.indexOf(kw + '=', from);
-              if (p < 0) { break; }
+              if (p < 0) {
+                break;
+              }
               from = p + kw.length();
-              int s0 = p; while (s0 > 0) { char ch = text.charAt(s0 - 1); if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) { s0--; } else { break; } }
-              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) { continue; }   // part of a lowercase/mixed word
+              int s0 = p;
+              while (s0 > 0) {
+                char ch = text.charAt(s0 - 1);
+                if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) {
+                  s0--;
+                } else {
+                  break;
+                }
+              }
+              // Skip a keyword inside a lowercase or mixed-case word.
+              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) {
+                continue;
+              }
               String name = text.substring(s0, from);
-              if (name == 'PWD' || name == 'OLDPWD') { continue; }
-              if (kw == 'PASS' && p > s0 && text.charAt(p - 1) != (char) 95) { continue; }   // COMPASS, BYPASS: PASS must be the whole name or follow '_'
-              int we = from + 121; if (we > tl) { we = tl; }
-              m = /^=['"]?([^\s'",;}|&)]{4,})/.matcher(text.substring(from, we));
-              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'env_secret', m.group(1)); }
+              if (name == 'PWD' || name == 'OLDPWD') {
+                continue;
+              }
+              // COMPASS, BYPASS: PASS must be the whole name or follow an underscore.
+              if (kw == 'PASS' && p > s0 && text.charAt(p - 1) != (char) 95) {
+                continue;
+              }
+              contextHit(f, seen, stop, 'env_secret', readValue(text, from + 1, '\'",;}|&)'), 4);
             }
           }
-        } catch (Exception e) { errs.add('env_short'); }
-        try { m = /b64encode\( ?b?['"][^\s:'"]{1,64}:([^\s'"]{4,})['"]/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); } } } catch (Exception e) { errs.add('b64_basic_auth'); }
-        try { m = /echo (?:-n )?['"]?[^\s:'"|]{1,64}:([^\s'"|]{4,})['"]? ?\| ?base64/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); } } } catch (Exception e) { errs.add('echo_basic_auth'); }
-        try { m = /echo ['"]?([^\s'"|]{4,})['"]? ?\| ?sudo -S/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'sudo_password', m.group(1)); } } } catch (Exception e) { errs.add('sudo_password'); }
-        try { m = /(?<![A-Za-z0-9_])user ?= ?['"]?[^\s:'"]{1,64}:([^\s'"]{4,})/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); } } } catch (Exception e) { errs.add('curl_config'); }
-        // CLI credentials (-u user:pass, -u user -p pass, --user/--username ... --password ...): indexOf + anchored regex on a short window
+        } catch (Exception e) {
+          errs.add('env_short');
+        }
+
+        // 3b. Basic-auth strings being encoded, echo 'secret' | sudo -S, and curl config
+        // "user = name:pass".
+        try {
+          m = /b64encode\( ?b?['"][^\s:'"]{1,64}:([^\s'"]{4,})['"]/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'basic_auth_cli', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('b64_basic_auth');
+        }
+        try {
+          m = /echo (?:-n )?['"]?[^\s:'"|]{1,64}:([^\s'"|]{4,})['"]? ?\| ?base64/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'basic_auth_cli', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('echo_basic_auth');
+        }
+        try {
+          m = /echo ['"]?([^\s'"|]{4,})['"]? ?\| ?sudo -S/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'sudo_password', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('sudo_password');
+        }
+        try {
+          m = /echo (?:'([^']{4,})'|"([^"]{4,})") ?\| ?sudo -S/.matcher(text);
+          while (m.find()) {
+            String quoted = m.group(1) != null ? m.group(1) : m.group(2);
+            if (plausible(quoted, stop, false)) {
+              hitExact(f, seen, 'sudo_password', quoted);
+            }
+          }
+        } catch (Exception e) {
+          errs.add('sudo_password_quoted');
+        }
+        try {
+          m = /(?<![A-Za-z0-9_])user ?= ?['"]?[^\s:'"]{1,64}:([^\s'"]{4,})/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'basic_auth_cli', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('curl_config');
+        }
+
+        // 3c. CLI credentials: -u user:pass, -u user -p pass, --user/--username ... --password ...
+        // The flag must start a word. The regexes find where the password starts, in a
+        // 200-character window from the flag; the password is then read to its end.
         try {
           int tl = text.length();
           for (def kwd : params.cli_flags) {
@@ -371,103 +897,333 @@ processors:
             int from = 0;
             while (true) {
               int p = text.indexOf(kw, from);
-              if (p < 0) { break; }
+              if (p < 0) {
+                break;
+              }
               from = p + kw.length();
-              if (p > 0) { char pc0 = text.charAt(p - 1); if (!(Character.isWhitespace(pc0) || pc0 == (char) 39 || pc0 == (char) 34)) { continue; } }
-              int we = p + 200; if (we > tl) { we = tl; }
+              if (p > 0) {
+                char pc0 = text.charAt(p - 1);
+                if (!(Character.isWhitespace(pc0) || pc0 == (char) 39 || pc0 == (char) 34)) {
+                  continue;
+                }
+              }
+              int we = p + 200;
+              if (we > tl) {
+                we = tl;
+              }
               String w = text.substring(p, we);
-              m = /^(?:-u|--user|--username)[ =]['"]?[^\s:'"]{1,64}:([^\s'"@]{3,})/.matcher(w);
-              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); }
-              m = /^(?:-u|--user|--username)[ =]['"]?[^\s'"]{1,64}['"]? (?:-p ?|--password[ =])['"]?([^\s'"]{4,})/.matcher(w);
-              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'cli_password', m.group(1)); }
+              m = /^(?:-u|--user|--username)[ =](['"]?)[^\s:'"]{1,64}:/.matcher(w);
+              if (m.find()) {
+                int vs = p + m.end();
+                int ve = -1;
+                if (!m.group(1).isEmpty()) {
+                  // -u "name:pass word": the password runs to the closing quote.
+                  ve = text.indexOf(m.group(1), vs);
+                }
+                if (ve < 0) {
+                  ve = valueEnd(text, vs, '\'"@');
+                }
+                String pw = text.substring(vs, ve);
+                if (pw.length() >= 3 && plausible(pw, stop, false)) {
+                  hit(f, seen, 'basic_auth_cli', pw);
+                }
+              }
+              m = /^(?:-u|--user|--username)[ =]['"]?[^\s'"]{1,64}['"]? (?:-p ?|--password[ =])/.matcher(w);
+              if (m.find()) {
+                contextHit(f, seen, stop, 'cli_password', readValue(text, p + m.end(), '\'"'), 4);
+              }
             }
           }
-        } catch (Exception e) { errs.add('cli_credentials'); }
-        // plain-language "password is X": find keywords with indexOf, run an anchored regex on a short window only
+        } catch (Exception e) {
+          errs.add('cli_credentials');
+        }
+
+        // 3d. Plain language: "password is X", "api key: X", "secret key X1!". The keyword
+        // must start a word; the regex finds the value in a 96-character window after it,
+        // the value is read to its end, and it must pass the strong plausibility check.
         try {
           String lower = text.toLowerCase();
+          int tl = text.length();
           for (def kwd : params.pw_keywords) {
-            String kw = (String) kwd; int kl = kw.length(); int tl = text.length();
+            String kw = (String) kwd;
+            int kl = kw.length();
             int from = 0;
             while (true) {
               int p = lower.indexOf(kw, from);
-              if (p < 0) { break; }
+              if (p < 0) {
+                break;
+              }
               from = p + kl;
-              if (p > 0 && Character.isLetterOrDigit(lower.charAt(p - 1))) { continue; }   // word start only
-              int we = p + kl + 96; if (we > tl) { we = tl; }
+              if (p > 0 && Character.isLetterOrDigit(lower.charAt(p - 1))) {
+                continue;
+              }
+              int we = p + kl + 96;
+              if (we > tl) {
+                we = tl;
+              }
               String win = text.substring(p + kl, we);
               m = /^s?(?![A-Za-z0-9_])(?: (?:is|was)(?![A-Za-z0-9])| ?[=:]| (?=\S*[0-9!@#$%^&*]))(?: also(?![A-Za-z0-9]))? ?[:=]? {0,3}['"]?([^\s'",;]{4,})/.matcher(win);
-              if (m.find() && plausible(m.group(1), stop, true)) { hit(f, seen, 'password', m.group(1)); }
-              else {
-                // "the password for X and sudo is <value>": words between the keyword and is/was/are, same sentence only
+              boolean found = false;
+              if (m.find()) {
+                int vs = p + kl + m.start(1);
+                String pw = text.substring(vs, valueEnd(text, vs, '\'",;'));
+                if (plausible(pw, stop, true)) {
+                  hit(f, seen, 'password', pw);
+                  found = true;
+                }
+              }
+              if (!found) {
+                // "the password for X and sudo is <value>": words between the keyword and
+                // is/was/are, in the same sentence only.
                 String lw = win.toLowerCase();
-                int best = -1; int bl = 0;
-                for (def vb : params.pw_verbs) { String v = (String) vb; int q = lw.indexOf(v); if (q >= 0 && (best < 0 || q < best)) { best = q; bl = v.length(); } }
+                int best = -1;
+                int bl = 0;
+                for (def vb : params.pw_verbs) {
+                  String v = (String) vb;
+                  int q = lw.indexOf(v);
+                  if (q >= 0 && (best < 0 || q < best)) {
+                    best = q;
+                    bl = v.length();
+                  }
+                }
                 if (best > 0) {
                   String pre = win.substring(0, best);
-                  if (pre.indexOf('.') < 0 && pre.indexOf(Character.toString((char) 10)) < 0 && pre.indexOf('?') < 0 && pre.indexOf('=') < 0 && pre.indexOf(':') < 0) {
+                  if (pre.indexOf('.') < 0 && pre.indexOf(Character.toString((char) 10)) < 0 && pre.indexOf('?') < 0
+                      && pre.indexOf('=') < 0 && pre.indexOf(':') < 0) {
                     m = /^ {0,2}['"`]?([^\s'"`,;]{6,})/.matcher(win.substring(best + bl));
-                    if (m.find()) { String cand = m.group(1); if (mixed(cand) && cand.indexOf('://') < 0 && cand.indexOf('/') < 0 && plausible(cand, stop, true)) { hit(f, seen, 'password', cand); } }
+                    if (m.find()) {
+                      int vs = p + kl + best + bl + m.start(1);
+                      String cand = text.substring(vs, valueEnd(text, vs, '\'"`,;'));
+                      if (mixed(cand) && cand.indexOf('://') < 0 && cand.indexOf('/') < 0 && plausible(cand, stop, true)) {
+                        hit(f, seen, 'password', cand);
+                      }
+                    }
                   }
                 }
               }
             }
           }
-        } catch (Exception e) { errs.add('password'); }
-        // scheme://user:pass@host, parsed without regex
+        } catch (Exception e) {
+          errs.add('password');
+        }
+
+        // 3e. scheme://user:pass@host, parsed without a regex.
         try {
           int from = 0;
           while (true) {
             int p = text.indexOf('://', from);
-            if (p < 0) { break; }
+            if (p < 0) {
+              break;
+            }
+            // The authority ends at whitespace, / ' or ".
             int end = p + 3;
-            while (end < text.length() && !Character.isWhitespace(text.charAt(end)) && text.charAt(end) != (char) 47 && text.charAt(end) != (char) 39 && text.charAt(end) != (char) 34) { end++; }
+            while (end < text.length()) {
+              char ch = text.charAt(end);
+              if (Character.isWhitespace(ch) || ch == (char) 47 || ch == (char) 39 || ch == (char) 34) {
+                break;
+              }
+              end++;
+            }
             String auth = text.substring(p + 3, end);
             int at = auth.lastIndexOf('@');
-            if (at > 0) { int col = auth.indexOf(':'); if (col > 0 && col < at) { String pw = auth.substring(col + 1, at); if (pw.length() >= 3 && plausible(pw, stop, false)) { hit(f, seen, 'url_credentials', pw); } } }
+            if (at > 0) {
+              int col = auth.indexOf(':');
+              if (col > 0 && col < at) {
+                String pw = auth.substring(col + 1, at);
+                if (pw.length() >= 3 && plausible(pw, stop, false)) {
+                  hit(f, seen, 'url_credentials', pw);
+                }
+              }
+            }
             from = end;
           }
-        } catch (Exception e) { errs.add('url_credentials'); }
-      }
-      void walkScan(def o, List f, List seen, List errs, def params, int depth) {
-        if (o == null || depth > 25) { return; }
-        if (o instanceof String) { scan((String) o, f, seen, errs, params); }
-        else if (o instanceof Map) { for (def v : ((Map) o).values()) { walkScan(v, f, seen, errs, params, depth + 1); } }
-        else if (o instanceof List) { for (def v : (List) o) { walkScan(v, f, seen, errs, params, depth + 1); } }
-      }
-      def walkReplace(def o, List vals, List tags, int depth) {
-        if (o == null || depth > 25) { return o; }
-        if (o instanceof String) {
-          String s = (String) o;
-          for (int i = 0; i < vals.size(); i++) { String v = (String) vals.get(i); if (s.indexOf(v) >= 0) { s = s.replace(v, (String) tags.get(i)); } }
-          return s;
+        } catch (Exception e) {
+          errs.add('url_credentials');
         }
-        if (o instanceof Map) { Map mp = (Map) o; for (def k : new ArrayList(mp.keySet())) { mp.put(k, walkReplace(mp.get(k), vals, tags, depth + 1)); } return mp; }
-        if (o instanceof List) { List l = (List) o; for (int i = 0; i < l.size(); i++) { l.set(i, walkReplace(l.get(i), vals, tags, depth + 1)); } return l; }
+      }
+
+      // walkScan() scans every string in a value, every map key, and every map entry whose
+      // key names a credential. Nesting is capped at 25 levels.
+      void walkScan(def o, List f, List seen, List errs, def params, int depth) {
+        if (o == null || depth > 25) {
+          return;
+        }
+        if (o instanceof String) {
+          scan((String) o, f, seen, errs, params);
+        } else if (o instanceof Map) {
+          for (def e : ((Map) o).entrySet()) {
+            walkScan(e.getValue(), f, seen, errs, params, depth + 1);
+            keyHit(f, seen, e.getKey(), e.getValue(), params);
+            if (e.getKey() instanceof String) {
+              scan((String) e.getKey(), f, seen, errs, params);
+            }
+          }
+        } else if (o instanceof List) {
+          for (def v : (List) o) {
+            walkScan(v, f, seen, errs, params, depth + 1);
+          }
+        }
+      }
+
+      // replaceIn() replaces every found value in one string with its [REDACTED:<type>] tag.
+      String replaceIn(String s, List vals, List tags) {
+        for (int i = 0; i < vals.size(); i++) {
+          String v = (String) vals.get(i);
+          if (s.indexOf(v) >= 0) {
+            s = s.replace(v, (String) tags.get(i));
+          }
+        }
+        return s;
+      }
+
+      // walkReplace() replaces every found value with its [REDACTED:<type>] tag, in place,
+      // in map keys as well as in values. Two keys that become the same after redaction
+      // are kept apart with a #2, #3, ... suffix.
+      // Anything nested deeper than walkScan() reads was never scanned, so it is replaced
+      // with [TRUNCATED:depth] rather than kept.
+      def walkReplace(def o, List vals, List tags, int depth) {
+        if (o == null) {
+          return o;
+        }
+        if (depth > 25) {
+          return '[TRUNCATED:depth]';
+        }
+        if (o instanceof String) {
+          return replaceIn((String) o, vals, tags);
+        }
+        if (o instanceof Map) {
+          Map mp = (Map) o;
+          for (def k : new ArrayList(mp.keySet())) {
+            def v = walkReplace(mp.get(k), vals, tags, depth + 1);
+            if (!(k instanceof String)) {
+              mp.put(k, v);
+              continue;
+            }
+            String nk = replaceIn((String) k, vals, tags);
+            if (nk != k) {
+              mp.remove(k);
+              String base = nk;
+              int dup = 2;
+              while (mp.containsKey(nk)) {
+                nk = base + '#' + dup;
+                dup++;
+              }
+            }
+            mp.put(nk, v);
+          }
+          return mp;
+        }
+        if (o instanceof List) {
+          List l = (List) o;
+          for (int i = 0; i < l.size(); i++) {
+            l.set(i, walkReplace(l.get(i), vals, tags, depth + 1));
+          }
+          return l;
+        }
         return o;
+      }
+
+      // replacements() returns [values, tags]: every found value and its JSON-escaped forms,
+      // each with its [REDACTED:<type>] tag, longest first so that a value that contains
+      // another is replaced whole. A value found in parsed content is written escaped in the
+      // raw line, once or twice.
+      List replacements(List f, List seen) {
+        List rv = new ArrayList();
+        List rt = new ArrayList();
+        for (int i = 0; i < seen.size(); i++) {
+          String v = (String) seen.get(i);
+          String tag = '[REDACTED:' + f.get(i).type + ']';
+          String e1 = jsonEscape(v);
+          String e2 = jsonEscape(e1);
+          rv.add(v);
+          rt.add(tag);
+          if (e1 != v) {
+            rv.add(e1);
+            rt.add(tag);
+          }
+          if (e2 != e1) {
+            rv.add(e2);
+            rt.add(tag);
+          }
+        }
+        List order = new ArrayList();
+        for (int i = 0; i < rv.size(); i++) {
+          order.add(i);
+        }
+        order.sort((a, b) -> ((String) rv.get(b)).length() - ((String) rv.get(a)).length());
+        List vals = new ArrayList();
+        List tags = new ArrayList();
+        for (def i : order) {
+          vals.add(rv.get(i));
+          tags.add(rt.get(i));
+        }
+        return [vals, tags];
+      }
+
+      // findings() returns the findings without the variants, which are other written forms
+      // of values that are already counted.
+      List findings(List f) {
+        List found = new ArrayList();
+        for (def x : f) {
+          if (x.variant != true) {
+            found.add(x);
+          }
+        }
+        return found;
       }
 
       // ---- main: scan every free-text location of a transcript line, then redact every occurrence everywhere ----
       def cc = ctx.claude_code;
-      if (cc == null) { return; }
-      List f = new ArrayList(); List seen = new ArrayList(); List errs = new ArrayList();
+      if (cc == null) {
+        return;
+      }
+      List f = new ArrayList();
+      List seen = new ArrayList();
+      List errs = new ArrayList();
       walkScan(ctx.message, f, seen, errs, params, 0);
-      if (cc.message instanceof Map) { walkScan(cc.message.content, f, seen, errs, params, 0); }
+      if (cc.message instanceof Map) {
+        walkScan(cc.message.content, f, seen, errs, params, 0);
+      }
       walkScan(cc.wireToolInputs, f, seen, errs, params, 0);
-      if (f.isEmpty() && errs.isEmpty()) { return; }
+
+      // Replace even when nothing was found, so that anything nested too deep to scan is
+      // always cut.
+      List rp = replacements(f, seen);
+      List vals = (List) rp.get(0);
+      List tags = (List) rp.get(1);
+      if (ctx.message != null) {
+        ctx.message = walkReplace(ctx.message, vals, tags, 0);
+      }
+      if (cc.message instanceof Map && cc.message.content != null) {
+        cc.message.content = walkReplace(cc.message.content, vals, tags, 0);
+      }
+      if (cc.wireToolInputs != null) {
+        cc.wireToolInputs = walkReplace(cc.wireToolInputs, vals, tags, 0);
+      }
+
+      List found = findings(f);
+      if (found.isEmpty() && errs.isEmpty()) {
+        return;
+      }
       Map sec = new HashMap();
-      if (!errs.isEmpty()) { List el = new ArrayList(); for (def e : errs) { el.add('pattern ' + e + ' could not be evaluated'); } sec.put('errors', el); }
-      if (!f.isEmpty()) {
-        // longest values first so a value contained in another is not partially replaced
-        List order = new ArrayList(); for (int i = 0; i < f.size(); i++) { order.add(i); }
-        order.sort((a, b) -> ((String) seen.get(b)).length() - ((String) seen.get(a)).length());
-        List vals = new ArrayList(); List tags = new ArrayList();
-        for (def i : order) { vals.add(seen.get(i)); tags.add('[REDACTED:' + f.get(i).type + ']'); }
-        if (ctx.message != null) { ctx.message = walkReplace(ctx.message, vals, tags, 0); }
-        if (cc.message instanceof Map) { cc.message.content = walkReplace(cc.message.content, vals, tags, 0); }
-        if (cc.wireToolInputs != null) { cc.wireToolInputs = walkReplace(cc.wireToolInputs, vals, tags, 0); }
-        List types = new ArrayList(); for (def x : f) { if (!types.contains(x.type)) { types.add(x.type); } }
-        sec.put('count', f.size()); sec.put('types', types); sec.put('findings', f); sec.put('redacted', true);
+      if (!errs.isEmpty()) {
+        List el = new ArrayList();
+        for (def e : errs) {
+          el.add('pattern ' + e + ' could not be evaluated');
+        }
+        sec.put('errors', el);
+      }
+      if (!found.isEmpty()) {
+        List types = new ArrayList();
+        for (def x : found) {
+          if (!types.contains(x.type)) {
+            types.add(x.type);
+          }
+        }
+        sec.put('count', found.size());
+        sec.put('types', types);
+        sec.put('findings', found);
+        sec.put('redacted', true);
       }
       cc.secrets = sec;
     lang: painless
@@ -553,6 +1309,39 @@ processors:
       - passed
       - fail
       - failed
+      secret_keys:
+      - token
+      - secret
+      - password
+      - passwd
+      - pwd
+      - passphrase
+      - apikey
+      - apitoken
+      - accesstoken
+      - authtoken
+      - refreshtoken
+      - idtoken
+      - sessiontoken
+      - bearertoken
+      - clientsecret
+      - secretkey
+      - privatekey
+      - secretaccesskey
+      - authorization
+      secret_key_suffixes:
+      - password
+      - passwd
+      - passphrase
+      - secret
+      - apikey
+      - apitoken
+      - accesstoken
+      - authtoken
+      - refreshtoken
+      - sessiontoken
+      - privatekey
+      - secretkey
       env_keywords:
       - PASSWORD
       - PASSWD
