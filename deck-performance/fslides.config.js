@@ -1,7 +1,7 @@
 module.exports = {
   style: 'elastic-web',
-  name: 'claude-code-transcripts-load-test',
-  title: 'Claude Code and Gemini CLI Transcripts: Load Test',
+  name: 'ai-assistant-transcripts-load-test',
+  title: 'AI Assistant Transcripts: Load Test',
   port: 30001,
 
   slides: [

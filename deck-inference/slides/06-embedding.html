@@ -23,14 +23,14 @@
 <div class="z">
   <div class="eyebrow in1">Embedding · <b>inference.yml, tag prompt-embedding</b></div>
   <h1 class="in2">One vector per prompt. <span class="b">No ML nodes needed.</span></h1>
-  <p class="sub in3">The redacted human prompt, from either integration, goes to <code>.jina-embeddings-v5-text-nano</code> on the Elastic Inference Service. Tool output, assistant text and Gemini thoughts are never embedded.</p>
+  <p class="sub in3">The redacted human prompt, from either assistant, goes to <code>.jina-embeddings-v5-text-nano</code> on the Elastic Inference Service. Tool output, assistant text and Gemini thoughts are never embedded.</p>
   <div class="facts in4">
     <div><div class="stat" data-count="768">768</div><span>dimensions, bbq_hnsw</span></div>
     <div><div class="stat">8,000</div><span>characters, input cap</span></div>
     <div><div class="stat">~0.08<small style="font-size:22px"> s</small></div><span>per prompt, Claude Code load test</span></div>
   </div>
   <div class="notes in5">
-    <p><b>Search by meaning.</b> <code>claude_code.prompt_embedding</code> and <code>gemini_cli.prompt_embedding</code> power kNN and hybrid search over every prompt.</p>
+    <p><b>Search by meaning.</b> <code>ai_assistant.prompt_embedding</code> powers kNN and hybrid search over every prompt.</p>
     <p><b>Feeds the threat flags.</b> The same vector is compared with 29 threat phrases, with no extra model call.</p>
     <p><b>Never blocks indexing.</b> A failed call writes <code>prompt_embedding_error</code> and the record is stored anyway.</p>
   </div>

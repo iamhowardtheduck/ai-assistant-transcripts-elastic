@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Claude Code and Gemini CLI Transcripts: Data streams</title>
+<title>AI Assistant Transcripts: Data streams</title>
 <link rel="stylesheet" href="style/eweb.css">
 <style>
 .cols{display:grid;z-index:2;position:relative}
@@ -24,44 +24,44 @@ h1{font-size:46px}
 .opt{color:var(--grey);font-weight:400}
 </style>
 </head>
-<body data-foot="Claude Code + Gemini CLI Transcripts · Data streams">
+<body data-foot="AI Assistant Transcripts · Data streams">
 <div class="z">
   <div class="eyebrow in1">What it contains</div>
-  <h1 class="in2">Five data streams. <span class="b">Two packages.</span></h1>
+  <h1 class="in2">Five data streams. <span class="b">One package.</span></h1>
 </div>
 <div class="cols">
   <div class="col in3">
-    <div class="tag">01 · Claude Code transcripts</div>
+    <div class="tag">01 · Claude Code transcripts <span class="opt">· switch</span></div>
     <div class="big"><span class="stat" data-n="200" data-post="+">200+</span><span class="post">fields per<br>line</span></div>
-    <div class="ds">claude_code_transcripts.<wbr>transcript</div>
+    <div class="ds">claude_code.<wbr>transcript</div>
     <div class="chips"><span class="chip">CLI</span><span class="chip">VS Code</span><span class="chip">JetBrains</span><span class="chip">Desktop</span><span class="chip">Cowork</span></div>
     <div class="how"><p><b>One document per line:</b> prompts, responses, thinking, tool calls and results, subagents and tokens.</p></div>
   </div>
   <div class="col in3">
-    <div class="tag">02 · Gemini CLI transcripts</div>
+    <div class="tag">02 · Gemini CLI transcripts <span class="opt">· switch</span></div>
     <div class="big"><span class="stat" data-n="150" data-post="+">150+</span><span class="post">fields per<br>record</span></div>
     <div class="ds">gemini_cli.transcript</div>
     <div class="chips"><span class="chip">Linux</span><span class="chip">macOS</span><span class="chip">Windows</span><span class="chip">Subagent chats</span></div>
     <div class="how"><p><b>One document per message:</b> the same event types, from <span class="mono">~/.gemini/tmp/*/chats</span>.</p></div>
   </div>
   <div class="col in4">
-    <div class="tag">03 · Desktop &amp; MCP logs</div>
+    <div class="tag">03 · Desktop &amp; MCP logs <span class="opt">· switch</span></div>
     <div class="big"><span class="stat" data-n="4">4</span><span class="post">log families<br>parsed</span></div>
-    <div class="ds">claude_code_transcripts.<wbr>desktop_log</div>
+    <div class="ds">claude_desktop.<wbr>log</div>
     <div class="chips"><span class="chip">main.log</span><span class="chip">mcp.log</span><span class="chip">mcp-server-*</span><span class="chip">chrome-native-host</span></div>
     <div class="how"><p><b>Claude Desktop only:</b> MCP requests, responses and notifications become server, method and outcome.</p></div>
   </div>
   <div class="col in5">
     <div class="tag">04 · ML inference stats <span class="opt">· optional</span></div>
     <div class="big"><span class="stat" data-n="60">60</span><span class="post">seconds<br>between polls</span></div>
-    <div class="ds">claude_code_transcripts.<wbr>inference_stats</div>
+    <div class="ds">ai_assistant_transcripts.<wbr>inference_stats</div>
     <div class="chips"><span class="chip">trained models</span><span class="chip">ingest pipelines</span></div>
     <div class="how"><p><b>Is inference keeping up?</b> A CEL input polls model and pipeline stats for the admin dashboard.</p></div>
   </div>
   <div class="col in6">
     <div class="tag">05 · ML Job Remediator <span class="opt">· optional</span></div>
     <div class="big"><span class="stat" data-n="15">15</span><span class="post">fields per<br>action</span></div>
-    <div class="ds">claude_code_transcripts.<wbr>ml_remediation</div>
+    <div class="ds">ai_assistant_transcripts.<wbr>ml_remediation</div>
     <div class="chips"><span class="chip">workflows</span><span class="chip">agent</span></div>
     <div class="how"><p><b>What did automation do?</b> The remediator logs every fix, escalation and deployment change. No agent input.</p></div>
   </div>

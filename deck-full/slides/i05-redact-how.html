@@ -25,7 +25,7 @@
     <div><b>01</b><span><i>Scan</i> every string, recursively. Claude Code: <code>message</code>, <code>message.content</code>, tool inputs. Gemini CLI: <code>message</code>, <code>content</code>, <code>toolCalls</code>, <code>thoughts</code>.</span></div>
     <div><b>02</b><span><i>De-duplicate</i> by value. The first, most specific detector names the type.</span></div>
     <div><b>03</b><span><i>Replace</i> longest values first, everywhere, with <code>[REDACTED:&lt;type&gt;]</code>. A private key goes whole, BEGIN banner to END banner.</span></div>
-    <div><b>04</b><span><i>Record</i> <code>claude_code.secrets</code> or <code>gemini_cli.secrets</code>: count, types, type plus length.</span></div>
+    <div><b>04</b><span><i>Record</i> <code>ai_assistant.secrets</code>: count, types, type plus length.</span></div>
     <div><b>05</b><span><i>Fail closed:</i> if redaction cannot run, the text fields are dropped and the record is tagged <code>secret_redaction_failed</code>.</span></div>
   </div>
 </div>
@@ -44,7 +44,7 @@
   });
   sc.label({at: [140, 62, 190 + 22], side: 'r', len: 70, title: '[REDACTED:github_token]', sub: 'same value, every copy', raw: true, delay: 1.4});
   sc.box({x: 300, y: 170, w: 70, d: 70, h: 54, z: 0, c: 'orange', delay: 1.1, drop: 70});
-  sc.label({at: [370, 170, 54], side: 'r', len: 30, title: '<prefix>.secrets', sub: ['type + length,', 'never the value'], raw: true, delay: 1.5});
+  sc.label({at: [370, 170, 54], side: 'r', len: 30, title: 'ai_assistant.secrets', sub: ['type + length,', 'never the value'], raw: true, delay: 1.5});
   sc.run();
 })();
 </script>

@@ -9,7 +9,6 @@ on:
       - "deck-inference/**"
       - "deck-full/**"
       - "deck-models/**"
-      - "claude/**"
       - "docs/**/*.pdf"
       - ".github/workflows/deck-pages.yml"
   workflow_dispatch:
@@ -34,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Build the 10 decks (combined, Claude Code only)
+      - name: Build the 5 decks
         env:
           PUPPETEER_SKIP_DOWNLOAD: "true"
         run: |
@@ -42,17 +41,13 @@ jobs:
           build() {   # deck dir, path under the Pages site (parents before their subfolders)
             (cd "$1" && npm install --no-audit --no-fund && npx fslides build "$GITHUB_WORKSPACE/_site/$2")
           }
-          for set in "" claude/; do
-            build "${set}deck"             "${set}"
-            build "${set}deck-performance" "${set}load-test"
-            build "${set}deck-inference"   "${set}inference"
-            build "${set}deck-full"        "${set}full"
-            build "${set}deck-models"      "${set}models"
-          done
+          build deck             ""
+          build deck-performance load-test
+          build deck-inference   inference
+          build deck-full        full
+          build deck-models      models
       - name: Add the PDFs
-        run: |
-          cp docs/claude-code-transcripts-*.pdf _site/
-          cp docs/claude/*.pdf _site/claude/
+        run: cp docs/ai-assistant-transcripts-*.pdf _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

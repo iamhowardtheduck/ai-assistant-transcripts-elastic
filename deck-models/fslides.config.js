@@ -1,7 +1,7 @@
 module.exports = {
   style: 'elastic-web',
-  name: 'claude-code-transcripts-models',
-  title: 'Claude Code and Gemini CLI Transcripts: The Models',
+  name: 'ai-assistant-transcripts-models',
+  title: 'AI Assistant Transcripts: The Models',
   port: 30004,
 
   slides: [
@@ -21,7 +21,7 @@ module.exports = {
   labels: [
     'Cover',
     'Where the models sit',
-    'One model set, two integrations',
+    'One model set, two assistants',
     'Embedding',
     'Prompt injection',
     'Jailbreak',

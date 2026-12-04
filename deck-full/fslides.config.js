@@ -1,7 +1,7 @@
 module.exports = {
   style: 'elastic-web',
-  name: 'claude-code-transcripts-full',
-  title: 'Claude Code and Gemini CLI Transcripts for Elastic: Full Deck',
+  name: 'ai-assistant-transcripts-full',
+  title: 'AI Assistant Transcripts for Elastic: Full Deck',
   port: 30003,
 
   slides: [
@@ -53,7 +53,7 @@ module.exports = {
     "Shared and Different",
     "Inference: section",
     "The path of a prompt",
-    "One design, two integrations",
+    "One design, two assistants",
     "Secret detectors",
     "How redaction works",
     "Embedding",

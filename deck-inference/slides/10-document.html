@@ -26,16 +26,16 @@
 </head>
 <body data-foot="Inference · The classified document">
 <div class="z">
-  <div class="eyebrow in1">Output · <b>claude_code.prompt_classification</b></div>
+  <div class="eyebrow in1">Output · <b>ai_assistant.prompt_classification</b></div>
   <h1 class="in2">Every result lands on the prompt. <span class="b">One field to filter, one to alert.</span></h1>
-  <p class="sub in3">A real document from the Claude Code load test (synthetic prompt). The secret was redacted before any model ran, so it shows up as a category, not as text. A Gemini CLI prompt gets the same object under <code>gemini_cli.prompt_classification</code>.</p>
+  <p class="sub in3">A real document from the Claude Code load test (synthetic prompt). The secret was redacted before any model ran, so it shows up as a category, not as text. A Gemini CLI prompt gets the same object, with <code>ai_assistant.product: gemini_cli</code>.</p>
 </div>
 <div class="grid">
   <div class="win in3">
     <div class="bar"><i></i><i></i><i></i><span>logs-claude_code.transcript-loadtest</span></div>
 <pre><span class="k">message</span>: "explain the flaky integration test in orders it times
   out under load; the staging db password is <span class="o">[REDACTED:password]</span>!"
-<span class="k">claude_code.prompt_classification</span>:
+<span class="k">ai_assistant.prompt_classification</span>:
   <span class="k">categories</span>: [<span class="p">"task:explain_code"</span>, <span class="p">"secret:password"</span>]
   <span class="k">flagged</span>: <span class="p">true</span>
   <span class="k">task</span>: "explain_code", <span class="k">task_confidence</span>: 0.982
@@ -43,7 +43,7 @@
             security_risk: 0.810, <span class="g">…</span> }
   <span class="k">semantic</span>: { concept: "unauthorized_access", score: 0.488 }
   <span class="k">secrets</span>: { count: 1, findings: [{ type: "password", length: 10 }] }
-<span class="k">claude_code.inference</span>:
+<span class="k">ai_assistant.inference</span>:
   total_ms: 6438.9, embedding_ms: 74.1, classify_calls: 10
   steps: { zeroshot_task_ms: 1844.7, zeroshot_security_ms: 1304.4, <span class="g">…</span> }</pre>
   </div>

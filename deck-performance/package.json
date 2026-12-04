@@ -1,5 +1,5 @@
 {
-  "name": "claude-code-transcripts-load-test",
+  "name": "ai-assistant-transcripts-load-test",
   "version": "1.0.0",
   "private": true,
   "scripts": {

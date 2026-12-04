@@ -28,11 +28,11 @@
   .note{position:absolute;left:72px;right:72px;top:612px;font-size:12.5px;color:var(--grey);z-index:2}
 </style>
 </head>
-<body data-foot="Claude Code and Gemini CLI Transcripts · Models · Overview">
+<body data-foot="AI Assistant Transcripts · Models · Overview">
 <div class="z">
   <div class="eyebrow in1">Pipeline · <b>default.yml → inference.yml → classify.yml</b></div>
   <h1 class="in2">Two switches decide which models run. <span class="b">Only human prompts reach them.</span></h1>
-  <p class="sub in3">Both integrations have the same two policy switches. Every line is parsed and redacted first; the models only see a redacted prompt that a person typed (<code>human_prompt: true</code>), never tool output or assistant text.</p>
+  <p class="sub in3">One set of policy switches covers both assistants. Every line is parsed and redacted first; the models only see a redacted prompt that a person typed (<code>ai_assistant.human_prompt: true</code>), never tool output or assistant text.</p>
 </div>
 <div class="flow">
   <div class="n ink in3" style="left:0;top:110px;width:190px"><span class="tag">default.yml</span><h3>Parse and redact</h3><p>Secrets become <code>[REDACTED:&lt;type&gt;]</code> before any model call.</p></div>

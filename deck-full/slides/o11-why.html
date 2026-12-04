@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Claude Code and Gemini CLI Transcripts: Why it's awesome</title>
+<title>AI Assistant Transcripts: Why it's awesome</title>
 <link rel="stylesheet" href="style/eweb.css">
 <style>
 h1{font-size:46px}
@@ -13,12 +13,12 @@ h1{font-size:46px}
 .cube{width:54px;height:50px;overflow:visible}
 </style>
 </head>
-<body data-foot="Claude Code + Gemini CLI Transcripts · Why it's awesome">
+<body data-foot="AI Assistant Transcripts · Why it's awesome">
 <div class="z">
   <div class="eyebrow in1">Why it's awesome</div>
   <h1 class="in2">Built like a real Elastic integration. <span class="b">Not a log dump.</span></h1>
 </div>
-<div class="grid"><div class="cell in3"><svg class="cube" viewBox="0 0 60 56" data-c="teal" data-d="0.40"></svg><div><div class="tag">Zero-touch collection</div><p class="cap">No changes to Claude Code or Gemini CLI, no proxy, no API key interception. If Elastic Agent is on the machine, you have coverage.</p></div></div><div class="cell in3"><svg class="cube" viewBox="0 0 60 56" data-c="blue" data-d="0.52"></svg><div><div class="tag">Open standards</div><p class="cap">ECS plus OpenTelemetry <span class="mono">gen_ai.*</span>, so it correlates with the EDR, network and OTel data you already collect.</p></div></div><div class="cell in3"><svg class="cube" viewBox="0 0 60 56" data-c="orange" data-d="0.64"></svg><div><div class="tag">Costs you can trust</div><p class="cap">Claude turns are deduplicated on <span class="mono">gen_ai.response.id</span>; Gemini usage sits on one message version and is summed directly.</p></div></div><div class="cell in4"><svg class="cube" viewBox="0 0 60 56" data-c="slate" data-d="0.76"></svg><div><div class="tag">No duplicates</div><p class="cap">A stable <span class="mono">_id</span> (Claude: <span class="mono">event.id</span>; Gemini: a hash with the message version) means resumes never double-count.</p></div></div><div class="cell in4"><svg class="cube" viewBox="0 0 60 56" data-c="pink" data-d="0.88"></svg><div><div class="tag">Fail-open ML</div><p class="cap">Off by default, one toggle to enable, never blocks ingest. One set of models serves both agents.</p></div></div><div class="cell in4"><svg class="cube" viewBox="0 0 60 56" data-c="ink" data-d="1.00"></svg><div><div class="tag">Generated, not forked</div><p class="cap"><span class="mono">tools/port_gemini.py</span> builds Gemini's pipelines, dashboards, rules and scanner from the Claude sources; <span class="mono">--check</span> reports drift.</p></div></div></div>
+<div class="grid"><div class="cell in3"><svg class="cube" viewBox="0 0 60 56" data-c="teal" data-d="0.40"></svg><div><div class="tag">Zero-touch collection</div><p class="cap">No changes to Claude Code or Gemini CLI, no proxy, no API key interception. If Elastic Agent is on the machine, you have coverage.</p></div></div><div class="cell in3"><svg class="cube" viewBox="0 0 60 56" data-c="blue" data-d="0.52"></svg><div><div class="tag">Open standards</div><p class="cap">ECS plus OpenTelemetry <span class="mono">gen_ai.*</span>, so it correlates with the EDR, network and OTel data you already collect.</p></div></div><div class="cell in3"><svg class="cube" viewBox="0 0 60 56" data-c="orange" data-d="0.64"></svg><div><div class="tag">Costs you can trust</div><p class="cap">Claude turns are deduplicated on <span class="mono">gen_ai.response.id</span>; Gemini usage sits on one message version and is summed directly.</p></div></div><div class="cell in4"><svg class="cube" viewBox="0 0 60 56" data-c="slate" data-d="0.76"></svg><div><div class="tag">No duplicates</div><p class="cap">A stable <span class="mono">_id</span> (Claude: <span class="mono">event.id</span>; Gemini: a hash with the message version) means resumes never double-count.</p></div></div><div class="cell in4"><svg class="cube" viewBox="0 0 60 56" data-c="pink" data-d="0.88"></svg><div><div class="tag">Fail-open ML</div><p class="cap">Off by default, one toggle to enable, never blocks ingest. One set of models serves both agents, on CPU or an optional GPU.</p></div></div><div class="cell in4"><svg class="cube" viewBox="0 0 60 56" data-c="ink" data-d="1.00"></svg><div><div class="tag">Generated, not forked</div><p class="cap"><span class="mono">tools/gen_gemini.py</span> builds Gemini's scanner, inference and classification steps from the Claude sources; <span class="mono">--check</span> reports drift.</p></div></div></div>
 <script src="style/eweb.js"></script>
 <script src="/js/fuckslides.js"></script>
 <script>

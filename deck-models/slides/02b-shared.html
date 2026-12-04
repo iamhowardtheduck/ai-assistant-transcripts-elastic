@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>One model set, two integrations</title>
+<title>One model set, two assistants</title>
 <link rel="stylesheet" href="style/eweb.css">
 <style>
   h1{font-size:44px;max-width:1120px}
@@ -23,15 +23,15 @@
   .note b{color:var(--ink)}
 </style>
 </head>
-<body data-foot="Claude Code and Gemini CLI Transcripts · Models · Shared">
+<body data-foot="AI Assistant Transcripts · Models · Shared">
 <div class="z">
-  <div class="eyebrow in1">Two integrations · <b>one set of deployments</b></div>
+  <div class="eyebrow in1">Two assistants · <b>one set of deployments</b></div>
   <h1 class="in2">Both pipelines call the same models. <span class="b">Deploy once.</span></h1>
-  <p class="sub in3">Claude Code Transcripts and Gemini CLI Transcripts each run their own <code>inference.yml</code> and <code>classify.yml</code>, with the same model IDs, thresholds and switches. Only the field prefix and two wordings differ.</p>
+  <p class="sub in3">The Claude Code and Gemini CLI data streams each run their own <code>inference.yml</code> and <code>classify.yml</code>, with the same model IDs, thresholds and switches. Only two wordings differ, and both write the same fields.</p>
 </div>
 
-<div class="n cc in3" style="left:72px;top:262px;width:300px"><span class="tag">Claude Code Transcripts</span><h3>claude_code pipeline</h3><p>Zero-shot interaction label "a question about Claude itself". NER ignores Claude, Anthropic, Claude Code.</p></div>
-<div class="n gm in4" style="left:72px;top:440px;width:300px"><span class="tag">Gemini CLI Transcripts</span><h3>gemini_cli pipeline</h3><p>Zero-shot interaction label "a question about Gemini itself". NER ignores Gemini, Gemini CLI, Google.</p></div>
+<div class="n cc in3" style="left:72px;top:262px;width:300px"><span class="tag">Claude Code transcripts</span><h3>claude_code pipeline</h3><p>Zero-shot interaction label "a question about Claude itself". NER ignores Claude, Anthropic, Claude Code.</p></div>
+<div class="n gm in4" style="left:72px;top:440px;width:300px"><span class="tag">Gemini CLI transcripts</span><h3>gemini_cli pipeline</h3><p>Zero-shot interaction label "a question about Gemini itself". NER ignores Gemini, Gemini CLI, Google.</p></div>
 <div class="ar in4" style="left:384px;top:320px;width:60px"></div>
 <div class="ar in4" style="left:384px;top:498px;width:60px"></div>
 
@@ -39,10 +39,10 @@
 
 <div class="ar in5" style="left:842px;top:320px;width:52px"></div>
 <div class="ar in5" style="left:842px;top:498px;width:52px"></div>
-<div class="n out in5" style="left:906px;top:262px;width:302px"><span class="tag">writes</span><h3><code>claude_code.*</code></h3><p><code>prompt_embedding</code> and <code>prompt_classification.*</code><br>in <code>logs-claude_code.transcript-*</code></p></div>
-<div class="n out in6" style="left:906px;top:440px;width:302px"><span class="tag">writes</span><h3><code>gemini_cli.*</code></h3><p><code>prompt_embedding</code> and <code>prompt_classification.*</code><br>in <code>logs-gemini_cli.transcript-*</code></p></div>
+<div class="n out in5" style="left:906px;top:262px;width:302px"><span class="tag">writes</span><h3><code>ai_assistant.*</code></h3><p><code>prompt_embedding</code> and <code>prompt_classification.*</code><br>in <code>logs-claude_code.transcript-*</code></p></div>
+<div class="n out in6" style="left:906px;top:440px;width:302px"><span class="tag">writes</span><h3><code>ai_assistant.*</code></h3><p><code>prompt_embedding</code> and <code>prompt_classification.*</code><br>in <code>logs-gemini_cli.transcript-*</code></p></div>
 
-<p class="note in6"><b>Sizing covers both.</b> Every human prompt from either integration makes the same 11 ML calls, so size the allocations, above all zero-shot, for the combined prompt rate.</p>
+<p class="note in6"><b>Sizing covers both.</b> Every human prompt from either assistant makes the same 11 ML calls (2 with the optional GPU service), so size the allocations, above all zero-shot, for the combined prompt rate.</p>
 
 <script src="style/eweb.js"></script>
 <script src="/js/fuckslides.js"></script>

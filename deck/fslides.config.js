@@ -1,7 +1,7 @@
 module.exports = {
   style: 'elastic-web',
-  name: 'claude-code-transcripts',
-  title: 'Claude Code and Gemini CLI Transcripts for Elastic',
+  name: 'ai-assistant-transcripts',
+  title: 'AI Assistant Transcripts for Elastic',
   port: 30000,
   slidesDir: 'slides',
 
