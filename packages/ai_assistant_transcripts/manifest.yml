@@ -20,11 +20,11 @@ icons:
 screenshots:
 - src: /img/dashboard-business-analytics.png
   title: Business Analytics dashboard
-  size: 1600x1800
+  size: 1600x1807
   type: image/png
 - src: /img/dashboard-security.png
   title: Security dashboard
-  size: 1600x2164
+  size: 1600x2211
   type: image/png
 - src: /img/dashboard-ml-inference-admin.png
   title: ML Inference Admin dashboard
