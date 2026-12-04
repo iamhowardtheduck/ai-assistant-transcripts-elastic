@@ -1,3 +1,8 @@
+- version: 0.3.2
+  changes:
+  - description: Secret redaction also catches Elasticsearch API keys (the base64 "encoded" form, verified by decoding it to id:key) and Elastic Cloud API keys (essu_ prefix), as type elastic_api_key, in the Claude Code, Gemini CLI and Claude Desktop pipelines.
+    type: enhancement
+    link: https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic/pull/15
 - version: 0.3.1
   changes:
   - description: ML inference statistics - the default pipeline name prefixes contained a dot, which the Elasticsearch filter_path treats as a separator, so no pipeline statistics were collected. The request now filters on the part of each prefix before its first dot and matches the full prefix afterwards.

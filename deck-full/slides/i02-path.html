@@ -24,7 +24,7 @@
   <p class="sub in3">Claude Code lines and Gemini CLI records each go through their data stream's <code>default.yml</code>. Human prompts then branch into <code>inference.yml</code> when the policy turns inference on.</p>
   <div class="steps in4">
     <div><b>1 · Parse</b><span>JSON to ECS and <code>gen_ai.*</code>, the same 8 <code>event.action</code> values for both sources.</span></div>
-    <div class="o"><b>2 · Redact</b><span>19 detector types over the message, content and tool calls, plus Gemini CLI <code>thoughts</code>.</span></div>
+    <div class="o"><b>2 · Redact</b><span>20 detector types over the message, content and tool calls, plus Gemini CLI <code>thoughts</code>.</span></div>
     <div><b>3 · Tool input</b><span>Redacted tool inputs copied into <code>ai_assistant.tool_input.*</code>.</span></div>
     <div class="p"><b>4 · Infer</b><span>Embedding, then <code>classify.yml</code>, then semantic flags. Human prompts only.</span></div>
   </div>
