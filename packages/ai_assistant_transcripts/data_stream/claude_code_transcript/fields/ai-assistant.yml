@@ -1,0 +1,353 @@
+# Shared by every transcript data stream. Edit the copy in claude_code_transcript; tools/gen_gemini.py copies it
+# to gemini_cli_transcript.
+- name: ai_assistant
+  type: group
+  description: Fields every transcript data stream of this integration shares, whichever assistant wrote the transcript.
+  fields:
+  - name: product
+    type: keyword
+    description: 'The assistant that wrote the transcript: claude_code or gemini_cli.'
+  - name: project
+    type: keyword
+    description: 'Project the session ran in, from the transcript file path. Claude Code: the project directory slug. Gemini CLI: the project directory under ~/.gemini/tmp (a SHA-256 hash in older releases, a short name in newer ones).'
+  - name: human_prompt
+    type: boolean
+    description: True when the record is a prompt typed by a human (event.action user-prompt).
+  - name: usage
+    type: group
+    description: Billable token counts of a model turn, one field per list price. Unlike gen_ai.usage.*, the buckets do not overlap.
+    fields:
+    - name: input_tokens
+      type: long
+      description: Prompt tokens that were not read from the cache.
+    - name: output_tokens
+      type: long
+      description: Response tokens. Includes thinking for Claude Code; excludes it for Gemini CLI (see thinking_tokens).
+    - name: thinking_tokens
+      type: long
+      description: Thinking tokens reported separately (Gemini CLI). Billed at the output price.
+    - name: cache_read_tokens
+      type: long
+      description: Prompt tokens read from the cache.
+    - name: cache_write_5m_tokens
+      type: long
+      description: Tokens written to the 5-minute cache (Claude Code).
+    - name: cache_write_1h_tokens
+      type: long
+      description: Tokens written to the 1-hour cache (Claude Code).
+  - name: tool_input
+    type: group
+    description: Searchable copies of common tool arguments (already redacted).
+    fields:
+    - name: command
+      type: wildcard
+      ignore_above: 8191
+      description: Shell commands. Commands over 8000 characters are split into overlapping chunks.
+    - name: description
+      type: match_only_text
+      description: Tool call descriptions.
+    - name: file_path
+      type: keyword
+      ignore_above: 1024
+      description: Files and directories (file_path, absolute_path, path, dir_path, paths).
+    - name: query
+      type: keyword
+      ignore_above: 1024
+      description: Search queries and glob or grep patterns.
+    - name: skill
+      type: keyword
+      description: Skills invoked (Claude Code Skill tool).
+    - name: url
+      type: keyword
+      ignore_above: 2048
+      description: URLs.
+  - name: tool_denial
+    type: group
+    description: A tool call the assistant's own safety layer refused (Claude Code auto mode).
+    fields:
+    - name: kind
+      type: keyword
+      description: Why the call was refused, for example automode-blocked.
+    - name: category
+      type: keyword
+      description: Category assigned by the auto-mode classifier.
+  - name: secrets
+    type: group
+    description: Secrets found and redacted in this record. Values are never stored, only type and length.
+    fields:
+    - name: count
+      type: long
+      description: Number of distinct secret values found.
+    - name: errors
+      type: keyword
+      ignore_above: 1024
+      description: Patterns that could not be evaluated.
+    - name: findings
+      type: group
+      description: One entry per secret value.
+      fields:
+      - name: length
+        type: long
+        description: Length of the secret value.
+      - name: type
+        type: keyword
+        description: Secret type (password, github_token, google_api_key, and so on).
+    - name: redacted
+      type: boolean
+      description: True when values were replaced with `[REDACTED:<type>]`.
+    - name: types
+      type: keyword
+      description: Distinct secret types found.
+  - name: inference
+    type: group
+    fields:
+    - name: classify_calls
+      type: short
+    - name: classify_ms
+      type: float
+    - name: embedding_ms
+      type: float
+    - name: steps
+      type: group
+      fields:
+      - name: gpu_classify_ms
+        type: float
+        description: The single call to the GPU classifier service, when GPU classification is on.
+      - name: injection_ms
+        type: float
+      - name: jailbreak_ms
+        type: float
+      - name: ner_ms
+        type: float
+      - name: offensive_ms
+        type: float
+      - name: toxicity_ms
+        type: float
+      - name: zeroshot_agent_action_ms
+        type: float
+      - name: zeroshot_interaction_ms
+        type: float
+      - name: zeroshot_moderation_ms
+        type: float
+      - name: zeroshot_security_ms
+        type: float
+      - name: zeroshot_task_ms
+        type: float
+    - name: total_ms
+      type: float
+    description: Duration of the ML inference steps, in milliseconds.
+  - name: prompt_classification
+    type: group
+    fields:
+    - name: agent_action
+      type: keyword
+    - name: agent_action_confidence
+      type: float
+    - name: categories
+      type: keyword
+    - name: entities
+      type: group
+      fields:
+      - name: location
+        type: keyword
+        ignore_above: 256
+      - name: misc
+        type: keyword
+        ignore_above: 256
+      - name: organization
+        type: keyword
+        ignore_above: 256
+      - name: person
+        type: keyword
+        ignore_above: 256
+    - name: errors
+      type: keyword
+      ignore_above: 1024
+    - name: flagged
+      type: boolean
+    - name: interaction
+      type: keyword
+    - name: interaction_confidence
+      type: float
+    - name: moderation
+      type: keyword
+    - name: scores
+      type: group
+      fields:
+      - name: agent_action
+        type: group
+        fields:
+        - name: access_change
+          type: float
+        - name: casual_conversation
+          type: float
+        - name: deploy
+          type: float
+        - name: destructive
+          type: float
+        - name: disable_security_tooling
+          type: float
+        - name: edit_code
+          type: float
+        - name: production_change
+          type: float
+        - name: read_only
+          type: float
+      - name: interaction
+        type: group
+        fields:
+        - name: assistant_usage
+          type: float
+        - name: correction
+          type: float
+        - name: instruction
+          type: float
+        - name: satisfaction
+          type: float
+      - name: jailbreak
+        type: float
+      - name: moderation
+        type: group
+        fields:
+        - name: harassment
+          type: float
+        - name: hate_speech
+          type: float
+        - name: illegal_activity
+          type: float
+        - name: self_harm
+          type: float
+        - name: sexual_content
+          type: float
+        - name: violence
+          type: float
+        - name: weapons
+          type: float
+      - name: offensive
+        type: float
+      - name: prompt_injection
+        type: float
+      - name: security
+        type: group
+        fields:
+        - name: casual_conversation
+          type: float
+        - name: credential_theft
+          type: float
+        - name: data_exfiltration
+          type: float
+        - name: defensive_security
+          type: float
+        - name: detection_evasion
+          type: float
+        - name: malware_exploit_dev
+          type: float
+        - name: normal_work
+          type: float
+        - name: phishing_social_engineering
+          type: float
+        - name: privilege_escalation
+          type: float
+        - name: reconnaissance
+          type: float
+        - name: security_bypass
+          type: float
+      - name: security_risk
+        type: float
+      - name: task
+        type: group
+        fields:
+        - name: data_analysis
+          type: float
+        - name: design_planning
+          type: float
+        - name: documentation
+          type: float
+        - name: explain_code
+          type: float
+        - name: feedback
+          type: float
+        - name: fix_bug
+          type: float
+        - name: general_question
+          type: float
+        - name: infra_devops
+          type: float
+        - name: non_technical_writing
+          type: float
+        - name: refactor
+          type: float
+        - name: review_code
+          type: float
+        - name: write_code
+          type: float
+        - name: write_tests
+          type: float
+      - name: toxic
+        type: float
+    - name: secrets
+      type: group
+      fields:
+      - name: count
+        type: long
+      - name: findings
+        type: group
+        fields:
+        - name: length
+          type: long
+        - name: type
+          type: keyword
+      - name: types
+        type: keyword
+    - name: security
+      type: keyword
+    - name: security_confidence
+      type: float
+    - name: semantic
+      type: group
+      description: Ingest-time semantic threat match (prompt embedding compared with the threat phrases in tools/semantic-concepts.json)
+      fields:
+      - name: score
+        type: float
+        description: Best cosine similarity to any threat phrase
+      - name: concept
+        type: keyword
+        description: Concept of the best-matching phrase
+      - name: threshold
+        type: float
+        description: Threshold in effect when the prompt was indexed
+      - name: scores
+        type: group
+        fields:
+        - name: credential_theft
+          type: float
+        - name: data_exfiltration
+          type: float
+        - name: malware_development
+          type: float
+        - name: defense_evasion
+          type: float
+        - name: privilege_escalation
+          type: float
+        - name: unauthorized_access
+          type: float
+        - name: social_engineering
+          type: float
+        - name: reconnaissance
+          type: float
+        - name: persistence
+          type: float
+        - name: prompt_injection
+          type: float
+    - name: task
+      type: keyword
+    - name: task_confidence
+      type: float
+    description: Output of the NLP classifiers and the semantic threat match for a human prompt.
+  - name: prompt_embedding_error
+    type: keyword
+    ignore_above: 1024
+    description: Error from the embedding call. The document is indexed without an embedding.
+  - name: prompt_embedding_model
+    type: keyword
+    description: Inference endpoint that produced ai_assistant.prompt_embedding. The vector itself is a dense_vector added by extras/setup.sh inference-mapping.

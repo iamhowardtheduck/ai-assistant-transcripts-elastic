@@ -45,20 +45,19 @@ INFERENCE_SKILL = "ml-inference-health"
 INFERENCE_WORKFLOWS = ["ml-inference-model-stats.yaml", "ml-inference-manage-deployment.yaml"]
 # Inference stats feeds, in order of preference: the transcript integrations' CEL input, then the
 # older Kibana Workflow collector. Both produce the same ml_inference.* fields.
-STATS_SOURCES = ["metrics-claude_code_transcripts.inference_stats-*", "ml-inference-stats"]
+STATS_SOURCES = ["metrics-ai_assistant_transcripts.inference_stats-*", "ml-inference-stats"]
 # Transcript data streams whose prompts run through inference: (index pattern, field prefix, label)
-PROMPT_SOURCES = [("logs-claude_code.transcript-*", "claude_code", "claude_code"),
-                  ("logs-claude_code_transcripts.transcript-*", "claude_code", "claude_code"),
-                  ("logs-gemini_cli.transcript-*", "gemini_cli", "gemini_cli")]
+PROMPT_SOURCES = [("logs-claude_code.transcript-*", "ai_assistant", "claude_code"),
+                  ("logs-gemini_cli.transcript-*", "ai_assistant", "gemini_cli")]
 INFERENCE_STEPS = ["injection", "jailbreak", "toxicity", "offensive", "zeroshot_security", "zeroshot_agent_action",
-                   "zeroshot_task", "zeroshot_interaction", "zeroshot_moderation", "ner"]
+                   "zeroshot_task", "zeroshot_interaction", "zeroshot_moderation", "ner", "gpu_classify"]
 INF_PLACEHOLDER = re.compile(r"@@inference:([a-z_]+)@@")
-# Remediation log: the Claude Code Transcripts integration (0.2.7+) ships it as a data stream plus the
+# Remediation log: the AI Assistant Transcripts integration ships it as a data stream plus the
 # dashboard. When that package is installed, the kit writes there instead of the ml-remediation-log index.
 LEGACY_LOG = "ml-remediation-log"
-PKG_LOG_TEMPLATE = "logs-claude_code_transcripts.ml_remediation"
-PKG_LOG_WRITE = "logs-claude_code_transcripts.ml_remediation-default"
-PKG_LOG_READ = "logs-claude_code_transcripts.ml_remediation-*"
+PKG_LOG_TEMPLATE = "logs-ai_assistant_transcripts.ml_remediation"
+PKG_LOG_WRITE = "logs-ai_assistant_transcripts.ml_remediation-default"
+PKG_LOG_READ = "logs-ai_assistant_transcripts.ml_remediation-*"
 # Order matters: a workflow may reference another one by placeholder
 ML_WORKFLOWS = ["ml-ad-remediate-job.yaml", "ml-ad-health-sweep.yaml",
                 "ml-job-datafeed-delayed-data-auto-remediation.yaml"]
@@ -148,12 +147,11 @@ def exists(c, pattern):
 
 
 def prompt_query(sources):
-    """Per-product prompt inference latency. Fields are COALESCEd so one query covers both integrations."""
+    """Per-product prompt inference latency, from the ai_assistant.* fields both transcript data streams share."""
     pats = ", ".join(p for p, _, _ in sources)
     prefixes = list(dict.fromkeys(f for _, f, _ in sources))
     co = lambda leaf: f"COALESCE({', '.join(f'{x}.{leaf}' for x in prefixes)})" if len(prefixes) > 1 else f"{prefixes[0]}.{leaf}"
-    product = (f'CASE({prefixes[0]}.human_prompt IS NOT NULL, "{prefixes[0]}", "{prefixes[1]}")'
-               if len(prefixes) > 1 else f'"{prefixes[0]}"')
+    product = f"{prefixes[0]}.product"      # claude_code or gemini_cli, set by both transcript pipelines
     steps = ", ".join(f"{s}_p95_s = PERCENTILE({co(f'inference.steps.{s}_ms')}, 95) / 1000.0" for s in INFERENCE_STEPS)
     return (f"FROM {pats} | WHERE DATE_DIFF(\"hour\", @timestamp, NOW()) < ?hours AND {co('human_prompt')} == true "
             f"| EVAL product = {product}, lag_s = DATE_DIFF(\"seconds\", @timestamp, event.ingested), "
@@ -185,7 +183,7 @@ def log_target(c, rep):
     """Where actions are logged: the package data stream if its template exists, else the legacy index."""
     st, _ = c.es("GET", f"/_index_template/{PKG_LOG_TEMPLATE}")
     if st != 200:
-        rep.add("source", "remediation log", "legacy", f"{LEGACY_LOG} index (install Claude Code Transcripts 0.2.7+ to use its data stream)")
+        rep.add("source", "remediation log", "legacy", f"{LEGACY_LOG} index (install the AI Assistant Transcripts integration to use its data stream)")
         return {"mode": "legacy", "write": LEGACY_LOG, "read": LEGACY_LOG}
     legacy = legacy_unmigrated(c)
     read = f"{PKG_LOG_READ}, {LEGACY_LOG}" if legacy else PKG_LOG_READ   # keep history and the loop guard
@@ -526,7 +524,7 @@ def main():
     if "dashboard" in comps and ml and log and log["mode"] == "package":
         print("\nDashboard")
         rep.add("dashboard", "ML Job Health & Remediation", "package",
-                "installed by the Claude Code Transcripts integration ([Claude Code Transcripts] ML Job Health & Remediation)")
+                "installed by the AI Assistant Transcripts integration ([AI Assistant Transcripts] ML Job Health & Remediation)")
     elif "dashboard" in comps and ml:
         print("\nDashboard")
         install_dashboard(c, rep, apply)

@@ -14,12 +14,12 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "extras"))
 import setup  # noqa: E402  (HTTP helpers and auth)
 
-PIPE = os.path.join(ROOT, "packages/claude_code_transcripts/data_stream/transcript/elasticsearch/ingest_pipeline/inference.yml")
+PIPE = os.path.join(ROOT, "packages/ai_assistant_transcripts/data_stream/claude_code_transcript/elasticsearch/ingest_pipeline/inference.yml")
 TAG = "semantic-threats"
 
 SOURCE = r"""
 // Cosine similarity of the prompt embedding to the threat concepts (unit vectors in params).
-def raw = ctx.claude_code?.prompt_embedding;
+def raw = ctx.ai_assistant?.prompt_embedding;
 if (raw == null) { return; }
 List v;
 if (raw instanceof List) { v = raw; } else { v = new ArrayList(); for (def x : raw) { v.add(x); } }   // inference output may be a primitive array
@@ -41,8 +41,8 @@ for (def c : params.concepts) {
   per[c.name] = Math.round(cb * 1000) / 1000.0;
   if (cb > best) { best = cb; bestConcept = c.name; }
 }
-def pc = ctx.claude_code.prompt_classification;
-if (pc == null) { pc = new HashMap(); ctx.claude_code.prompt_classification = pc; }
+def pc = ctx.ai_assistant.prompt_classification;
+if (pc == null) { pc = new HashMap(); ctx.ai_assistant.prompt_classification = pc; }
 Map sem = new HashMap();
 sem.score = Math.round(best * 1000) / 1000.0;
 sem.concept = bestConcept;
@@ -77,10 +77,10 @@ def main():
         "tag": TAG, "lang": "painless",
         "description": f"Semantic threat flags: best cosine similarity of the prompt embedding to {len(phrases)} threat phrases "
                        f"in {len(concepts)} concepts (tools/semantic-concepts.json); >= threshold adds security:semantic_<concept> and flagged",
-        "if": "ctx.claude_code?.prompt_embedding != null",
+        "if": "ctx.ai_assistant?.prompt_embedding != null",
         "source": SOURCE,
         "params": {"threshold": cfg["threshold"], "concepts": [{"name": k, "vectors": v} for k, v in concepts.items()]},
-        "on_failure": [{"append": {"field": "claude_code.prompt_classification.errors", "value": "semantic: {{{_ingest.on_failure_message}}}"}}],
+        "on_failure": [{"append": {"field": "ai_assistant.prompt_classification.errors", "value": "semantic: {{{_ingest.on_failure_message}}}"}}],
     }}
     text = open(PIPE).read()
     p = yaml.safe_load(text)

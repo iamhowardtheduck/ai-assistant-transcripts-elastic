@@ -1,0 +1,68 @@
+title: Gemini CLI transcripts
+type: logs
+dataset: gemini_cli.transcript
+streams:
+- input: filestream
+  title: Gemini CLI session transcripts
+  template_path: filestream.yml.hbs
+  description: One document per chat record (user prompts, model responses, tool calls and results) from ~/.gemini/tmp/<project>/chats. Turn this off if you do not use Gemini CLI.
+  vars:
+  - name: paths
+    type: text
+    title: Paths
+    description: Gemini CLI chat files. `**` also picks up subagent chats (`chats/<parent session>/<session>.jsonl`). `<project>` is a SHA-256 project hash in older releases and a short project name in newer ones; `*` matches both. Paths that do not exist on a host are ignored.
+    multi: true
+    required: true
+    show_user: true
+    default:
+    - C:\Users\*\.gemini\tmp\*\chats\**\*.jsonl
+    - /home/*/.gemini/tmp/*/chats/**/*.jsonl
+    - /root/.gemini/tmp/*/chats/**/*.jsonl
+    - /Users/*/.gemini/tmp/*/chats/**/*.jsonl
+  - name: exclude_files
+    type: text
+    title: Exclude files
+    description: Regular expressions of files to skip.
+    multi: true
+    required: false
+    show_user: false
+    default: []
+  - name: ignore_older
+    type: text
+    title: Ignore older
+    description: Skip files not modified within this duration.
+    multi: false
+    required: false
+    show_user: false
+    default: 720h
+  - name: message_max_bytes
+    type: integer
+    title: Maximum line size (bytes)
+    description: Lines with pasted images or large tool output exceed the 10 MB default.
+    multi: false
+    required: false
+    show_user: false
+    default: 20971520
+  - name: tags
+    type: text
+    title: Tags
+    description: Extra tags.
+    multi: true
+    required: false
+    show_user: false
+    default: []
+  - name: processors
+    type: yaml
+    title: Processors
+    description: Agent-side processors applied before the ingest pipeline.
+    multi: false
+    required: false
+    show_user: false
+  - name: custom
+    type: yaml
+    title: Custom configurations
+    description: Extra filestream options, for example `take_over` when migrating from another filestream input (see the repository README).
+    multi: false
+    required: false
+    show_user: false
+  enabled: true

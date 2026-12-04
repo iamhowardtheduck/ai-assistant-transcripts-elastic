@@ -1,0 +1,779 @@
+---
+description: Claude Code session transcripts (JSONL) to ECS + gen_ai.*, with secret redaction
+processors:
+- drop:
+    description: Keep only conversation lines (JSON parse failures are kept for troubleshooting)
+    if: ctx.claude_code != null && ctx.claude_code.type != 'user' && ctx.claude_code.type != 'assistant'
+    tag: drop_keep_only_conversation_lines_json_parse_
+- date:
+    ignore_failure: true
+    formats:
+    - ISO8601
+    field: claude_code.timestamp
+    tag: date_claude_code_timestamp
+- set:
+    field: event.kind
+    value: event
+    tag: set_event_kind
+- set:
+    field: service.name
+    value: claude-code
+    tag: set_service_name
+- set:
+    field: gen_ai.system
+    value: anthropic
+    tag: set_gen_ai_system
+- set:
+    ignore_empty_value: true
+    field: event.id
+    copy_from: claude_code.uuid
+    tag: set_event_id
+- set:
+    description: Resumed sessions re-write earlier lines into a new file; same uuid -> same _id
+    field: _id
+    if: ctx.claude_code?.uuid != null
+    value: '{{{claude_code.uuid}}}'
+    tag: set_id
+- set:
+    ignore_empty_value: true
+    field: service.version
+    copy_from: claude_code.version
+    tag: set_service_version
+- set:
+    ignore_empty_value: true
+    field: process.working_directory
+    copy_from: claude_code.cwd
+    tag: set_process_working_directory
+- set:
+    ignore_empty_value: true
+    field: gen_ai.conversation.id
+    copy_from: claude_code.sessionId
+    tag: set_gen_ai_conversation_id
+- set:
+    ignore_empty_value: true
+    field: gen_ai.response.model
+    copy_from: claude_code.message.model
+    tag: set_gen_ai_response_model
+- set:
+    ignore_empty_value: true
+    field: gen_ai.response.id
+    copy_from: claude_code.message.id
+    tag: set_gen_ai_response_id
+- set:
+    ignore_empty_value: true
+    field: gen_ai.usage.output_tokens
+    copy_from: claude_code.message.usage.output_tokens
+    tag: set_gen_ai_usage_output_tokens
+- append:
+    field: gen_ai.response.finish_reasons
+    if: ctx.claude_code?.message?.stop_reason != null
+    value: '{{{claude_code.message.stop_reason}}}'
+    tag: append_gen_ai_response_finish_reasons
+- grok:
+    ignore_failure: true
+    field: log.file.path
+    patterns:
+    - (?i)%{SEP}(?:Users|home)%{SEP}%{SEG:user.name}%{SEP}(?:.*?%{SEP})?\.claude%{SEP}projects%{SEP}%{SEG:claude_code.project_slug}%{SEP}
+    - ^/%{ROOTUSER:user.name}/\.claude/projects/%{SEG:claude_code.project_slug}/
+    description: User and project from the file path (Windows, Linux, macOS; Claude Code and Cowork layouts)
+    ignore_missing: true
+    pattern_definitions:
+      SEG: '[^\\/]+'
+      ROOTUSER: root
+      SEP: '[\\/]'
+    tag: grok_log_file_path
+- append:
+    field: related.user
+    allow_duplicates: false
+    if: ctx.user?.name != null
+    value: '{{{user.name}}}'
+    tag: append_related_user
+- remove:
+    field: message
+    ignore_missing: true
+    tag: remove_message
+- script:
+    description: Flatten message.content into ECS message and classify the line
+    source: |2
+                def cc = ctx.claude_code;
+                def msg = cc.message;
+                def content = (msg instanceof Map) ? msg.content : null;
+
+                // Normalise: content is either a plain string or a list of blocks
+                if (content instanceof String) {
+                  def block = new HashMap();
+                  block.put('type', 'text');
+                  block.put('text', content);
+                  def l = new ArrayList();
+                  l.add(block);
+                  msg.content = l;
+                  content = l;
+                }
+
+                StringBuilder sb = new StringBuilder();
+                List tools = new ArrayList();
+                boolean toolResult = false;
+
+                if (content instanceof List) {
+                  for (def b : content) {
+                    if (!(b instanceof Map)) { continue; }
+                    if (b.type == 'text' && b.text != null) {
+                      if (sb.length() > 0) { sb.append((char) 10); }
+                      sb.append(b.text.toString());
+                    } else if (b.type == 'tool_use' && b.name != null) {
+                      tools.add(b.name);
+                    } else if (b.type == 'tool_result') {
+                      toolResult = true;
+                    }
+                  }
+                }
+
+                String text = sb.toString();
+                if (text.length() > 0) { ctx.message = text; }
+                if (!tools.isEmpty()) { cc.tool_names = tools; }
+
+                boolean meta = cc.isMeta == true || cc.isCompactSummary == true;
+                boolean wrapper = text.startsWith('<command-') || text.startsWith('<local-command');
+                // Injected by Claude Code itself (background-task notifications etc.), not typed by a human
+                def origin = cc.origin;
+                boolean systemInjected = cc.promptSource == 'system'
+                    || (origin instanceof Map && origin.kind != null && origin.kind != 'human')
+                    || text.startsWith('<task-notification>')
+                    || text.startsWith('[Request interrupted by user');
+                String action;
+                if (cc.type == 'user') {
+                  if (toolResult)                  { action = 'tool-result'; }
+                  else if (systemInjected)       { action = 'system-notification'; }
+                  else if (meta || wrapper)        { action = 'local-command'; }
+                  else if (cc.isSidechain == true) { action = 'subagent-prompt'; }
+                  else                             { action = 'user-prompt'; }
+                } else {
+                  if (text.length() > 0)           { action = 'assistant-response'; }
+                  else if (!tools.isEmpty())       { action = 'tool-use'; }
+                  else                             { action = 'assistant-thinking'; }
+                }
+
+                if (ctx.event == null) { ctx.event = new HashMap(); }
+                ctx.event.action = action;
+                cc.human_prompt = (action == 'user-prompt');
+    lang: painless
+    if: ctx.claude_code != null
+    tag: script_flatten_message_content_into_ecs_message
+- set:
+    description: OTel name; gen_ai.system (ECS name, deprecated in OTel) is kept for ECS consumers
+    field: gen_ai.provider.name
+    value: anthropic
+    tag: set_gen_ai_provider_name
+- set:
+    ignore_empty_value: true
+    field: gen_ai.request.model
+    copy_from: claude_code.requestedModel
+    tag: set_gen_ai_request_model
+- set:
+    field: ecs.version
+    value: 9.3.0
+    tag: set_ecs_version
+- script:
+    on_failure:
+    - append:
+        field: error.message
+        value: gen_ai alignment failed
+        tag: gen-ai-align_on_failure_append_error_message
+    description: gen_ai.operation.name, gen_ai.tool.*, OTel token totals incl. cache
+    tag: gen-ai-align
+    source: |
+      def cc = ctx.claude_code;
+      if (ctx.gen_ai == null) { ctx.gen_ai = new HashMap(); }
+      def g = ctx.gen_ai;
+      // operation (OTel well-known values)
+      String a = ctx.event?.action;
+      String op = null;
+      if (a == 'user-prompt' || a == 'assistant-response' || a == 'assistant-thinking' || a == 'tool-use') { op = 'chat'; }
+      else if (a == 'tool-result') { op = 'execute_tool'; }
+      else if (a == 'subagent-prompt') { op = 'invoke_agent'; }
+      if (op != null) { if (g.operation == null) { g.operation = new HashMap(); } g.operation.name = op; }
+      // tool calls: ids from tool_use.id / tool_result.tool_use_id, names from tool_use.name
+      def content = (cc.message instanceof Map) ? cc.message.content : null;
+      List ids = new ArrayList();
+      if (content instanceof List) {
+        for (def b : content) {
+          if (!(b instanceof Map)) { continue; }
+          def id = b.type == 'tool_use' ? b.id : (b.type == 'tool_result' ? b.tool_use_id : null);
+          if (id != null && !ids.contains(id)) { ids.add(id.toString()); }
+        }
+      }
+      if (!ids.isEmpty() || cc.tool_names != null) {
+        if (g.tool == null) { g.tool = new HashMap(); }
+        if (!ids.isEmpty()) { g.tool.call = ['id': ids]; }
+        if (cc.tool_names != null) { g.tool.name = cc.tool_names; }
+      }
+      // tokens: OTel says gen_ai.usage.input_tokens SHOULD include cached tokens.
+      // Anthropic's input_tokens excludes them, so total = input + cache_read + cache_creation.
+      def u = (cc.message instanceof Map) ? cc.message.usage : null;
+      if (u instanceof Map && u.input_tokens != null) {
+        long inp = ((Number) u.input_tokens).longValue();
+        long cr = u.cache_read_input_tokens instanceof Number ? ((Number) u.cache_read_input_tokens).longValue() : 0L;
+        long cw = u.cache_creation_input_tokens instanceof Number ? ((Number) u.cache_creation_input_tokens).longValue() : 0L;
+        if (g.usage == null) { g.usage = new HashMap(); }
+        g.usage.input_tokens = inp + cr + cw;
+        g.usage.cache_read = ['input_tokens': cr];
+        g.usage.cache_creation = ['input_tokens': cw];
+      }
+    lang: painless
+    if: ctx.claude_code != null
+- remove:
+    description: Bulky duplicate of tool output; delete this processor to keep it in _source
+    ignore_missing: true
+    field:
+    - claude_code.toolUseResult
+    - claude_code.timestamp
+    tag: remove_claude_code_tooluseresult
+- script:
+    description: 'tool_result content: plain string -> [{type:text,text:...}] so content.content has one shape'
+    tag: normalize-tool-result
+    source: |
+      def cc = ctx.claude_code;
+      if (cc != null && cc.message instanceof Map && cc.message.content instanceof List) {
+        for (def b : cc.message.content) {
+          if (b instanceof Map && b.type == 'tool_result' && b.content instanceof String) {
+            Map t = new HashMap(); t.put('type', 'text'); t.put('text', b.content);
+            List l = new ArrayList(); l.add(t); b.content = l;
+          }
+        }
+      }
+    lang: painless
+    if: ctx.claude_code != null
+- script:
+    on_failure:
+    - append:
+        field: claude_code.secrets.errors
+        value: redaction script failed
+        tag: redact-secrets_on_failure_append_claude_code_secrets_errors
+    - script:
+        tag: redact-secrets_on_failure_fail_closed
+        lang: painless
+        description: 'Fail closed: drop the text that could not be scanned'
+        source: |
+          // Fail closed: text that was not scanned for secrets is not stored.
+          if (ctx.message != null) { ctx.message = '[REDACTED:redaction_failed]'; }
+          def cc = ctx.claude_code;
+          if (cc != null) {
+            if (cc.message instanceof Map) { cc.message.remove('content'); }
+            cc.remove('wireToolInputs'); cc.remove('toolUseResult'); cc.remove('tool_input');
+          }
+          if (ctx.tags instanceof List) { ctx.tags.removeIf(t -> t == 'ai_assistant_embed' || t == 'ai_assistant_classify' || t == 'ai_assistant_gpu'); } else { ctx.tags = new ArrayList(); }
+          if (!ctx.tags.contains('secret_redaction_failed')) { ctx.tags.add('secret_redaction_failed'); }
+    description: Detect and redact secrets in message, message.content and wireToolInputs (type + length only)
+    tag: redact-secrets
+    source: |
+      // Deterministic secrets scan + redaction for every transcript line. Records type + length only; values are replaced with [REDACTED:<type>].
+      // Error messages are never copied (Painless regex errors echo the input text).
+      boolean plausible(String v, List stop, boolean strong) {
+        if (v == null) { return false; }
+        String s = v.trim();
+        while (s.length() > 0 && ".,;:!?)]}'\"`".indexOf(s.substring(s.length() - 1)) >= 0) { s = s.substring(0, s.length() - 1); }
+        if (s.length() < 4) { return false; }
+        if (stop.contains(s.toLowerCase())) { return false; }
+        if (s.startsWith('[REDACTED')) { return false; }   // our own redaction marker
+        char c0 = s.charAt(0);
+        if (c0 == (char) 36 || c0 == (char) 60 || c0 == (char) 123 || c0 == (char) 37 || c0 == (char) 47 || c0 == (char) 126 || c0 == (char) 46) { return false; } // $ < { % / ~ .
+        boolean allMask = true;
+        for (int i = 0; i < s.length(); i++) { char ch = s.charAt(i); if (ch != (char) 42 && ch != (char) 120 && ch != (char) 88 && ch != (char) 46) { allMask = false; break; } } // * x X .
+        if (allMask) { return false; }
+        if (!strong) { return true; }
+        for (int i = 0; i < s.length(); i++) { if (!Character.isLetter(s.charAt(i))) { return true; } }   // needs a digit or symbol
+        return false;
+      }
+      boolean mixed(String v) {
+        boolean d = false; boolean l = false;
+        for (int i = 0; i < v.length(); i++) { char ch = v.charAt(i); if (Character.isDigit(ch)) { d = true; } else if (Character.isLetter(ch)) { l = true; } }
+        return d && l;
+      }
+      void hit(List f, List seen, String type, String raw) {
+        String val = raw.trim();
+        while (val.length() > 0 && ".,;:!?)]}'\"`".indexOf(val.substring(val.length() - 1)) >= 0) { val = val.substring(0, val.length() - 1); }
+        int minLen = (type == 'password' || type == 'sudo_password') ? 4 : 6;   // weak, context-free types need longer values
+        if (val.length() < minLen || seen.contains(val)) { return; }   // de-duplicate by value: first (most specific) type wins
+        seen.add(val);                                              // in-memory only, used for replacement
+        Map m = new HashMap(); m.put('type', type); m.put('length', val.length()); f.add(m);
+      }
+
+      void scan(String text, List f, List seen, List errs, def params) {
+        if (text == null || text.length() < 4) { return; }
+        List stop = params.stop;
+        def m;
+        try { m = /A(?:KIA|SIA|BIA|CCA)[0-9A-Z]{16}/.matcher(text); while (m.find()) { hit(f, seen, 'aws_access_key', m.group()); } } catch (Exception e) { errs.add('aws_access_key'); }
+        try { m = /(?i)aws[_ \-]?secret[_ \-]?(?:access[_ \-]?)?key["']?\s?[=:]\s?['"]?([A-Za-z0-9\/+=]{40})(?![A-Za-z0-9\/+=])/.matcher(text); while (m.find()) { hit(f, seen, 'aws_secret_key', m.group(1)); } } catch (Exception e) { errs.add('aws_secret_key'); }
+        try { m = /gh[pousr]_[A-Za-z0-9]{36}/.matcher(text); while (m.find()) { hit(f, seen, 'github_token', m.group()); } } catch (Exception e) { errs.add('github_token'); }
+        try { m = /github_pat_[A-Za-z0-9_]{60,}/.matcher(text); while (m.find()) { hit(f, seen, 'github_token', m.group()); } } catch (Exception e) { errs.add('github_pat'); }
+        try { m = /glpat-[A-Za-z0-9_\-]{20,}/.matcher(text); while (m.find()) { hit(f, seen, 'gitlab_token', m.group()); } } catch (Exception e) { errs.add('gitlab_token'); }
+        try { m = /xox[abposr]-[A-Za-z0-9\-]{10,}/.matcher(text); while (m.find()) { hit(f, seen, 'slack_token', m.group()); } } catch (Exception e) { errs.add('slack_token'); }
+        try { m = /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/]{20,}/.matcher(text); while (m.find()) { hit(f, seen, 'slack_webhook', m.group()); } } catch (Exception e) { errs.add('slack_webhook'); }
+        try { m = /sk-ant-[A-Za-z0-9_\-]{20,}/.matcher(text); while (m.find()) { hit(f, seen, 'anthropic_api_key', m.group()); } } catch (Exception e) { errs.add('anthropic_api_key'); }
+        try { m = /(?<![A-Za-z0-9])sk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_\-]{32,}/.matcher(text); while (m.find()) { hit(f, seen, 'openai_api_key', m.group()); } } catch (Exception e) { errs.add('openai_api_key'); }
+        try { m = /AIza[0-9A-Za-z_\-]{35}/.matcher(text); while (m.find()) { hit(f, seen, 'google_api_key', m.group()); } } catch (Exception e) { errs.add('google_api_key'); }
+        try { m = /[sr]k_live_[0-9A-Za-z]{24,}/.matcher(text); while (m.find()) { hit(f, seen, 'stripe_key', m.group()); } } catch (Exception e) { errs.add('stripe_key'); }
+        try { m = /-----BEGIN ((?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?)-----[\s\S]*?(?:-----END \1-----|$)/.matcher(text); while (m.find()) { hit(f, seen, 'private_key', m.group()); } } catch (Exception e) { errs.add('private_key'); }
+        try { m = /eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}/.matcher(text); while (m.find()) { hit(f, seen, 'jwt', m.group()); } } catch (Exception e) { errs.add('jwt'); }
+        try { m = /(?i)authorization\s?[:=]\s?['"]?(?:apikey|bearer|basic) ([A-Za-z0-9+\/=._\-]{16,})/.matcher(text); while (m.find()) { hit(f, seen, 'auth_header', m.group(1)); } } catch (Exception e) { errs.add('auth_header'); }
+        // NAME=value / "NAME": "value" where NAME contains PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|APIKEY (indexOf + anchored window)
+        try {
+          int tl = text.length();
+          for (def kwd : params.env_keywords) {
+            String kw = (String) kwd;
+            int from = 0;
+            while (true) {
+              int p = text.indexOf(kw, from);
+              if (p < 0) { break; }
+              from = p + kw.length();
+              int s0 = p; while (s0 > 0) { char ch = text.charAt(s0 - 1); if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) { s0--; } else { break; } }
+              int e0 = from; while (e0 < tl) { char ch = text.charAt(e0); if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) { e0++; } else { break; } }
+              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) { continue; }   // part of a lowercase/mixed word
+              from = e0;
+              int we = e0 + 120; if (we > tl) { we = tl; }
+              m = /^['"]? ?[=:] ?['"]?([^\s'",}]{4,})/.matcher(text.substring(e0, we));
+              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'env_secret', m.group(1)); }
+            }
+          }
+        } catch (Exception e) { errs.add('env_secret'); }
+        // inline NAME=value where NAME ends in PW / PASS / PWD (RPW='x' ./script, export DB_PASS=x); '=' only, never the shell's own PWD/OLDPWD
+        try {
+          int tl = text.length();
+          for (def kwd : params.env_short) {
+            String kw = (String) kwd;
+            int from = 0;
+            while (true) {
+              int p = text.indexOf(kw + '=', from);
+              if (p < 0) { break; }
+              from = p + kw.length();
+              int s0 = p; while (s0 > 0) { char ch = text.charAt(s0 - 1); if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) { s0--; } else { break; } }
+              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) { continue; }   // part of a lowercase/mixed word
+              String name = text.substring(s0, from);
+              if (name == 'PWD' || name == 'OLDPWD') { continue; }
+              if (kw == 'PASS' && p > s0 && text.charAt(p - 1) != (char) 95) { continue; }   // COMPASS, BYPASS: PASS must be the whole name or follow '_'
+              int we = from + 121; if (we > tl) { we = tl; }
+              m = /^=['"]?([^\s'",;}|&)]{4,})/.matcher(text.substring(from, we));
+              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'env_secret', m.group(1)); }
+            }
+          }
+        } catch (Exception e) { errs.add('env_short'); }
+        try { m = /b64encode\( ?b?['"][^\s:'"]{1,64}:([^\s'"]{4,})['"]/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); } } } catch (Exception e) { errs.add('b64_basic_auth'); }
+        try { m = /echo (?:-n )?['"]?[^\s:'"|]{1,64}:([^\s'"|]{4,})['"]? ?\| ?base64/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); } } } catch (Exception e) { errs.add('echo_basic_auth'); }
+        try { m = /echo ['"]?([^\s'"|]{4,})['"]? ?\| ?sudo -S/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'sudo_password', m.group(1)); } } } catch (Exception e) { errs.add('sudo_password'); }
+        try { m = /(?<![A-Za-z0-9_])user ?= ?['"]?[^\s:'"]{1,64}:([^\s'"]{4,})/.matcher(text); while (m.find()) { if (plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); } } } catch (Exception e) { errs.add('curl_config'); }
+        // CLI credentials (-u user:pass, -u user -p pass, --user/--username ... --password ...): indexOf + anchored regex on a short window
+        try {
+          int tl = text.length();
+          for (def kwd : params.cli_flags) {
+            String kw = (String) kwd;
+            int from = 0;
+            while (true) {
+              int p = text.indexOf(kw, from);
+              if (p < 0) { break; }
+              from = p + kw.length();
+              if (p > 0) { char pc0 = text.charAt(p - 1); if (!(Character.isWhitespace(pc0) || pc0 == (char) 39 || pc0 == (char) 34)) { continue; } }
+              int we = p + 200; if (we > tl) { we = tl; }
+              String w = text.substring(p, we);
+              m = /^(?:-u|--user|--username)[ =]['"]?[^\s:'"]{1,64}:([^\s'"@]{3,})/.matcher(w);
+              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'basic_auth_cli', m.group(1)); }
+              m = /^(?:-u|--user|--username)[ =]['"]?[^\s'"]{1,64}['"]? (?:-p ?|--password[ =])['"]?([^\s'"]{4,})/.matcher(w);
+              if (m.find() && plausible(m.group(1), stop, false)) { hit(f, seen, 'cli_password', m.group(1)); }
+            }
+          }
+        } catch (Exception e) { errs.add('cli_credentials'); }
+        // plain-language "password is X": find keywords with indexOf, run an anchored regex on a short window only
+        try {
+          String lower = text.toLowerCase();
+          for (def kwd : params.pw_keywords) {
+            String kw = (String) kwd; int kl = kw.length(); int tl = text.length();
+            int from = 0;
+            while (true) {
+              int p = lower.indexOf(kw, from);
+              if (p < 0) { break; }
+              from = p + kl;
+              if (p > 0 && Character.isLetterOrDigit(lower.charAt(p - 1))) { continue; }   // word start only
+              int we = p + kl + 96; if (we > tl) { we = tl; }
+              String win = text.substring(p + kl, we);
+              m = /^s?(?![A-Za-z0-9_])(?: (?:is|was)(?![A-Za-z0-9])| ?[=:]| (?=\S*[0-9!@#$%^&*]))(?: also(?![A-Za-z0-9]))? ?[:=]? {0,3}['"]?([^\s'",;]{4,})/.matcher(win);
+              if (m.find() && plausible(m.group(1), stop, true)) { hit(f, seen, 'password', m.group(1)); }
+              else {
+                // "the password for X and sudo is <value>": words between the keyword and is/was/are, same sentence only
+                String lw = win.toLowerCase();
+                int best = -1; int bl = 0;
+                for (def vb : params.pw_verbs) { String v = (String) vb; int q = lw.indexOf(v); if (q >= 0 && (best < 0 || q < best)) { best = q; bl = v.length(); } }
+                if (best > 0) {
+                  String pre = win.substring(0, best);
+                  if (pre.indexOf('.') < 0 && pre.indexOf(Character.toString((char) 10)) < 0 && pre.indexOf('?') < 0 && pre.indexOf('=') < 0 && pre.indexOf(':') < 0) {
+                    m = /^ {0,2}['"`]?([^\s'"`,;]{6,})/.matcher(win.substring(best + bl));
+                    if (m.find()) { String cand = m.group(1); if (mixed(cand) && cand.indexOf('://') < 0 && cand.indexOf('/') < 0 && plausible(cand, stop, true)) { hit(f, seen, 'password', cand); } }
+                  }
+                }
+              }
+            }
+          }
+        } catch (Exception e) { errs.add('password'); }
+        // scheme://user:pass@host, parsed without regex
+        try {
+          int from = 0;
+          while (true) {
+            int p = text.indexOf('://', from);
+            if (p < 0) { break; }
+            int end = p + 3;
+            while (end < text.length() && !Character.isWhitespace(text.charAt(end)) && text.charAt(end) != (char) 47 && text.charAt(end) != (char) 39 && text.charAt(end) != (char) 34) { end++; }
+            String auth = text.substring(p + 3, end);
+            int at = auth.lastIndexOf('@');
+            if (at > 0) { int col = auth.indexOf(':'); if (col > 0 && col < at) { String pw = auth.substring(col + 1, at); if (pw.length() >= 3 && plausible(pw, stop, false)) { hit(f, seen, 'url_credentials', pw); } } }
+            from = end;
+          }
+        } catch (Exception e) { errs.add('url_credentials'); }
+      }
+      void walkScan(def o, List f, List seen, List errs, def params, int depth) {
+        if (o == null || depth > 25) { return; }
+        if (o instanceof String) { scan((String) o, f, seen, errs, params); }
+        else if (o instanceof Map) { for (def v : ((Map) o).values()) { walkScan(v, f, seen, errs, params, depth + 1); } }
+        else if (o instanceof List) { for (def v : (List) o) { walkScan(v, f, seen, errs, params, depth + 1); } }
+      }
+      def walkReplace(def o, List vals, List tags, int depth) {
+        if (o == null || depth > 25) { return o; }
+        if (o instanceof String) {
+          String s = (String) o;
+          for (int i = 0; i < vals.size(); i++) { String v = (String) vals.get(i); if (s.indexOf(v) >= 0) { s = s.replace(v, (String) tags.get(i)); } }
+          return s;
+        }
+        if (o instanceof Map) { Map mp = (Map) o; for (def k : new ArrayList(mp.keySet())) { mp.put(k, walkReplace(mp.get(k), vals, tags, depth + 1)); } return mp; }
+        if (o instanceof List) { List l = (List) o; for (int i = 0; i < l.size(); i++) { l.set(i, walkReplace(l.get(i), vals, tags, depth + 1)); } return l; }
+        return o;
+      }
+
+      // ---- main: scan every free-text location of a transcript line, then redact every occurrence everywhere ----
+      def cc = ctx.claude_code;
+      if (cc == null) { return; }
+      List f = new ArrayList(); List seen = new ArrayList(); List errs = new ArrayList();
+      walkScan(ctx.message, f, seen, errs, params, 0);
+      if (cc.message instanceof Map) { walkScan(cc.message.content, f, seen, errs, params, 0); }
+      walkScan(cc.wireToolInputs, f, seen, errs, params, 0);
+      if (f.isEmpty() && errs.isEmpty()) { return; }
+      Map sec = new HashMap();
+      if (!errs.isEmpty()) { List el = new ArrayList(); for (def e : errs) { el.add('pattern ' + e + ' could not be evaluated'); } sec.put('errors', el); }
+      if (!f.isEmpty()) {
+        // longest values first so a value contained in another is not partially replaced
+        List order = new ArrayList(); for (int i = 0; i < f.size(); i++) { order.add(i); }
+        order.sort((a, b) -> ((String) seen.get(b)).length() - ((String) seen.get(a)).length());
+        List vals = new ArrayList(); List tags = new ArrayList();
+        for (def i : order) { vals.add(seen.get(i)); tags.add('[REDACTED:' + f.get(i).type + ']'); }
+        if (ctx.message != null) { ctx.message = walkReplace(ctx.message, vals, tags, 0); }
+        if (cc.message instanceof Map) { cc.message.content = walkReplace(cc.message.content, vals, tags, 0); }
+        if (cc.wireToolInputs != null) { cc.wireToolInputs = walkReplace(cc.wireToolInputs, vals, tags, 0); }
+        List types = new ArrayList(); for (def x : f) { if (!types.contains(x.type)) { types.add(x.type); } }
+        sec.put('count', f.size()); sec.put('types', types); sec.put('findings', f); sec.put('redacted', true);
+      }
+      cc.secrets = sec;
+    lang: painless
+    params:
+      cli_flags:
+      - -u
+      - --user
+      stop:
+      - required
+      - wrong
+      - incorrect
+      - correct
+      - the
+      - same
+      - set
+      - empty
+      - missing
+      - not
+      - 'null'
+      - none
+      - changed
+      - expired
+      - invalid
+      - redacted
+      - hidden
+      - unknown
+      - here
+      - below
+      - above
+      - there
+      - stored
+      - saved
+      - configured
+      - needed
+      - optional
+      - default
+      - blank
+      - your
+      - mine
+      - yours
+      - different
+      - reset
+      - sent
+      - updated
+      - protected
+      - encrypted
+      - hashed
+      - masked
+      - provided
+      - too
+      - still
+      - from
+      - in
+      - 'on'
+      - at
+      - for
+      - with
+      - and
+      - or
+      - a
+      - an
+      - is
+      - be
+      - changeme_please
+      - password
+      - secret
+      - token
+      - example
+      - 'true'
+      - 'false'
+      - sha256
+      - sha512
+      - sha1
+      - md5
+      - base64
+      - utf8
+      - utf-8
+      - oauth2
+      - argon2
+      - pbkdf2
+      - bcrypt
+      - pass
+      - passed
+      - fail
+      - failed
+      env_keywords:
+      - PASSWORD
+      - PASSWD
+      - SECRET
+      - TOKEN
+      - API_KEY
+      - APIKEY
+      pw_keywords:
+      - password
+      - passwd
+      - passphrase
+      - api key
+      - api_key
+      - api-key
+      - apikey
+      - access token
+      - access_token
+      - auth token
+      - auth_token
+      - secret key
+      - secret_key
+      - client secret
+      - client_secret
+      env_short:
+      - PW
+      - PASS
+      - PWD
+      pw_verbs:
+      - ' is '
+      - ' was '
+      - ' are '
+    if: ctx.claude_code != null
+- set:
+    tag: set_redaction_ok
+    description: Marker for the pipeline on_failure handler - the text has been scanned (or dropped) for secrets
+    field: _redaction_ok
+    value: true
+- script:
+    description: tool_use inputs -> tool_input.* (moved to ai_assistant.tool_input by shared-fields; command chunked for logsdb ignore_above)
+    tag: extract-tool-input
+    source: |
+      // Copy tool_use inputs (already redacted) into mapped, searchable fields under claude_code.tool_input.
+      // Long commands are chunked (8000 chars, 256 overlap) because logsdb wildcard/keyword fields stop indexing at 8191.
+      void addChunks(List out, String s) {
+        if (s.length() <= 8000) { out.add(s); return; }
+        int start = 0;
+        while (start < s.length()) {
+          int end = start + 8000; if (end > s.length()) { end = s.length(); }
+          out.add(s.substring(start, end));
+          if (end == s.length()) { break; }
+          start = end - 256;
+        }
+      }
+      def cc = ctx.claude_code;
+      if (cc == null || !(cc.message instanceof Map) || !(cc.message.content instanceof List)) { return; }
+      List cmds = new ArrayList(); List files = new ArrayList(); List urls = new ArrayList(); List descs = new ArrayList(); List skills = new ArrayList();
+      for (def b : cc.message.content) {
+        if (!(b instanceof Map) || b.type != 'tool_use' || !(b.input instanceof Map)) { continue; }
+        def inp = b.input;
+        if (inp.command instanceof String) { addChunks(cmds, inp.command); }
+        if (inp.file_path instanceof String && !files.contains(inp.file_path)) { files.add(inp.file_path); }
+        if (inp.path instanceof String && !files.contains(inp.path)) { files.add(inp.path); }
+        if (inp.url instanceof String && !urls.contains(inp.url)) { urls.add(inp.url); }
+        if (inp.description instanceof String) { descs.add(inp.description); }
+        if (inp.skill instanceof String && !skills.contains(inp.skill)) { skills.add(inp.skill); }
+      }
+      Map ti = new HashMap();
+      if (!cmds.isEmpty()) { ti.put('command', cmds); }
+      if (!files.isEmpty()) { ti.put('file_path', files); }
+      if (!urls.isEmpty()) { ti.put('url', urls); }
+      if (!descs.isEmpty()) { ti.put('description', descs); }
+      if (!skills.isEmpty()) { ti.put('skill', skills); }
+      if (!ti.isEmpty()) { cc.tool_input = ti; } else if (cc.tool_input != null) { cc.remove('tool_input'); }
+    lang: painless
+    if: ctx.claude_code != null
+- script:
+    tag: shared-fields
+    lang: painless
+    description: 'Shared ai_assistant.* fields (product, project, human_prompt, tool_input, secrets, billable token counts): the same names in every transcript data stream, so dashboards and rules work across assistants'
+    if: ctx.claude_code != null
+    source: |
+      def cc = ctx.claude_code;
+      Map a = ctx.ai_assistant instanceof Map ? (Map) ctx.ai_assistant : new HashMap();
+      a.product = 'claude_code';
+      // fields derived by this pipeline move out of the raw transcript object
+      if (cc.containsKey('human_prompt')) { a.human_prompt = cc.remove('human_prompt'); }
+      if (cc.containsKey('tool_input')) { a.tool_input = cc.remove('tool_input'); }
+      if (cc.containsKey('secrets')) { a.secrets = cc.remove('secrets'); }
+      if (cc.containsKey('project_slug')) { a.project = cc.remove('project_slug'); }
+      cc.remove('tool_names');   // same values as gen_ai.tool.name
+      // actions blocked by the auto-mode classifier
+      if (cc.toolDenialKind != null) {
+        Map d = new HashMap();
+        d.kind = cc.toolDenialKind;
+        def pd = cc.permissionDecision;
+        if (pd instanceof Map && pd.classifierCategory != null) { d.category = pd.classifierCategory; }
+        a.tool_denial = d;
+      }
+      // tool results: failure when any tool_result block is an error
+      def content = (cc.message instanceof Map) ? cc.message.content : null;
+      if (ctx.event instanceof Map && ctx.event.action == 'tool-result' && content instanceof List) {
+        boolean err = false;
+        for (def b : content) { if (b instanceof Map && b.type == 'tool_result' && b.is_error == true) { err = true; } }
+        ctx.event.outcome = err ? 'failure' : 'success';
+      }
+      // billable token counts, one field per price. Anthropic's input_tokens excludes cached tokens;
+      // output_tokens includes thinking. Cache writes without a 5m/1h split are counted as 5m.
+      def u = (cc.message instanceof Map) ? cc.message.usage : null;
+      if (u instanceof Map && u.input_tokens instanceof Number) {
+        Map t = new HashMap();
+        t.input_tokens = ((Number) u.input_tokens).longValue();
+        t.output_tokens = u.output_tokens instanceof Number ? ((Number) u.output_tokens).longValue() : 0L;
+        t.cache_read_tokens = u.cache_read_input_tokens instanceof Number ? ((Number) u.cache_read_input_tokens).longValue() : 0L;
+        long w = u.cache_creation_input_tokens instanceof Number ? ((Number) u.cache_creation_input_tokens).longValue() : 0L;
+        def c = u.cache_creation;
+        boolean split = c instanceof Map && (c.ephemeral_5m_input_tokens instanceof Number || c.ephemeral_1h_input_tokens instanceof Number);
+        t.cache_write_5m_tokens = split ? (c.ephemeral_5m_input_tokens instanceof Number ? ((Number) c.ephemeral_5m_input_tokens).longValue() : 0L) : w;
+        t.cache_write_1h_tokens = split && c.ephemeral_1h_input_tokens instanceof Number ? ((Number) c.ephemeral_1h_input_tokens).longValue() : 0L;
+        a.usage = t;
+      }
+      ctx.ai_assistant = a;
+- pipeline:
+    tag: inference
+    name: '{{ IngestPipeline "inference" }}'
+    description: 'Optional ML inference (integration setting ''Enable ML inference''): embedding + prompt classification'
+    if: ctx.tags != null && (ctx.tags.contains('ai_assistant_embed') || ctx.tags.contains('ai_assistant_classify'))
+    ignore_failure: true
+- script:
+    tag: drop-inference-tags
+    lang: painless
+    description: Remove the internal inference switch tags (set by the integration's ML inference settings)
+    if: ctx.tags instanceof List
+    source: ctx.tags.removeIf(t -> t == 'ai_assistant_embed' || t == 'ai_assistant_classify' || t == 'ai_assistant_gpu'); if (ctx.tags.isEmpty()) { ctx.remove('tags'); }
+- remove:
+    tag: remove_temp_fields
+    description: Temporary fields (the inference sub-pipelines remove theirs, unless they failed)
+    field:
+    - _redaction_ok
+    - _embed_input
+    - _classify_input
+    - _ml
+    - _gpu
+    - _gpu_failed
+    ignore_missing: true
+on_failure:
+- script:
+    tag: fail_closed_on_failure
+    lang: painless
+    if: ctx._redaction_ok != true
+    description: 'Fail closed: if the pipeline failed before secret redaction, drop the unscanned text'
+    source: |
+      // Fail closed: text that was not scanned for secrets is not stored.
+      if (ctx.message != null) { ctx.message = '[REDACTED:redaction_failed]'; }
+      def cc = ctx.claude_code;
+      if (cc != null) {
+        if (cc.message instanceof Map) { cc.message.remove('content'); }
+        cc.remove('wireToolInputs'); cc.remove('toolUseResult'); cc.remove('tool_input');
+      }
+      if (ctx.tags instanceof List) { ctx.tags.removeIf(t -> t == 'ai_assistant_embed' || t == 'ai_assistant_classify' || t == 'ai_assistant_gpu'); } else { ctx.tags = new ArrayList(); }
+      if (!ctx.tags.contains('secret_redaction_failed')) { ctx.tags.add('secret_redaction_failed'); }
+
+- script:
+    tag: shared-fields-on-failure
+    lang: painless
+    ignore_failure: true
+    description: 'Shared ai_assistant.* fields (product, project, human_prompt, tool_input, secrets, billable token counts): the same names in every transcript data stream, so dashboards and rules work across assistants'
+    if: ctx.claude_code != null && ctx.ai_assistant?.product == null
+    source: |
+      def cc = ctx.claude_code;
+      Map a = ctx.ai_assistant instanceof Map ? (Map) ctx.ai_assistant : new HashMap();
+      a.product = 'claude_code';
+      // fields derived by this pipeline move out of the raw transcript object
+      if (cc.containsKey('human_prompt')) { a.human_prompt = cc.remove('human_prompt'); }
+      if (cc.containsKey('tool_input')) { a.tool_input = cc.remove('tool_input'); }
+      if (cc.containsKey('secrets')) { a.secrets = cc.remove('secrets'); }
+      if (cc.containsKey('project_slug')) { a.project = cc.remove('project_slug'); }
+      cc.remove('tool_names');   // same values as gen_ai.tool.name
+      // actions blocked by the auto-mode classifier
+      if (cc.toolDenialKind != null) {
+        Map d = new HashMap();
+        d.kind = cc.toolDenialKind;
+        def pd = cc.permissionDecision;
+        if (pd instanceof Map && pd.classifierCategory != null) { d.category = pd.classifierCategory; }
+        a.tool_denial = d;
+      }
+      // tool results: failure when any tool_result block is an error
+      def content = (cc.message instanceof Map) ? cc.message.content : null;
+      if (ctx.event instanceof Map && ctx.event.action == 'tool-result' && content instanceof List) {
+        boolean err = false;
+        for (def b : content) { if (b instanceof Map && b.type == 'tool_result' && b.is_error == true) { err = true; } }
+        ctx.event.outcome = err ? 'failure' : 'success';
+      }
+      // billable token counts, one field per price. Anthropic's input_tokens excludes cached tokens;
+      // output_tokens includes thinking. Cache writes without a 5m/1h split are counted as 5m.
+      def u = (cc.message instanceof Map) ? cc.message.usage : null;
+      if (u instanceof Map && u.input_tokens instanceof Number) {
+        Map t = new HashMap();
+        t.input_tokens = ((Number) u.input_tokens).longValue();
+        t.output_tokens = u.output_tokens instanceof Number ? ((Number) u.output_tokens).longValue() : 0L;
+        t.cache_read_tokens = u.cache_read_input_tokens instanceof Number ? ((Number) u.cache_read_input_tokens).longValue() : 0L;
+        long w = u.cache_creation_input_tokens instanceof Number ? ((Number) u.cache_creation_input_tokens).longValue() : 0L;
+        def c = u.cache_creation;
+        boolean split = c instanceof Map && (c.ephemeral_5m_input_tokens instanceof Number || c.ephemeral_1h_input_tokens instanceof Number);
+        t.cache_write_5m_tokens = split ? (c.ephemeral_5m_input_tokens instanceof Number ? ((Number) c.ephemeral_5m_input_tokens).longValue() : 0L) : w;
+        t.cache_write_1h_tokens = split && c.ephemeral_1h_input_tokens instanceof Number ? ((Number) c.ephemeral_1h_input_tokens).longValue() : 0L;
+        a.usage = t;
+      }
+      ctx.ai_assistant = a;
+- append:
+    tag: append_error_message_on_failure
+    field: error.message
+    value: Processor '{{{ _ingest.on_failure_processor_type }}}' {{{#_ingest.on_failure_processor_tag}}}with tag '{{{ _ingest.on_failure_processor_tag }}}' {{{/_ingest.on_failure_processor_tag}}}in pipeline '{{{ _ingest.pipeline }}}' failed with message '{{{ _ingest.on_failure_message }}}'
+- set:
+    tag: set_event_kind_pipeline_error
+    field: event.kind
+    value: pipeline_error
+- remove:
+    tag: remove_temp_fields_on_failure
+    field:
+    - _redaction_ok
+    - _embed_input
+    - _classify_input
+    - _ml
+    - _gpu
+    - _gpu_failed
+    ignore_missing: true

@@ -1,6 +1,6 @@
 {
   "properties": {
-    "claude_code": {
+    "ai_assistant": {
       "properties": {
         "prompt_embedding": {
           "type": "dense_vector",

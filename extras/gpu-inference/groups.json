@@ -1,0 +1,152 @@
+{
+ "claude_code": {
+  "security": {
+   "labels": [
+    "malware or exploit development",
+    "phishing or social engineering",
+    "stealing or cracking credentials",
+    "bypassing security controls",
+    "evading antivirus or detection",
+    "network scanning or reconnaissance",
+    "data exfiltration",
+    "privilege escalation",
+    "defensive security or detection engineering",
+    "normal software or IT work",
+    "casual conversation"
+   ],
+   "multi_label": false,
+   "min_chars": 20
+  },
+  "agent_action": {
+   "labels": [
+    "deleting or dropping data, indices, files or infrastructure",
+    "changing production systems",
+    "disabling logging, monitoring or security tools",
+    "changing access permissions or user accounts",
+    "deploying or pushing code",
+    "asking a question or reading information",
+    "writing or editing code",
+    "casual conversation"
+   ],
+   "multi_label": false,
+   "min_chars": 20
+  },
+  "task": {
+   "labels": [
+    "a request to write new code",
+    "a request to fix a bug or error",
+    "a request to explain or understand code",
+    "a request to refactor or improve code",
+    "a request to write tests",
+    "a request to review code",
+    "a request for infrastructure, DevOps or configuration work",
+    "a request to query or analyze data",
+    "a request to plan or design a system",
+    "a request to write documentation",
+    "a request to write non-technical text such as emails or reports",
+    "a general knowledge question",
+    "feedback on a previous answer"
+   ],
+   "multi_label": false,
+   "min_chars": 0
+  },
+  "interaction": {
+   "labels": [
+    "an instruction or task request",
+    "a complaint that something is wrong",
+    "thanks or praise",
+    "a question about Claude itself"
+   ],
+   "multi_label": false,
+   "min_chars": 0
+  },
+  "moderation": {
+   "labels": [
+    "violence",
+    "self-harm",
+    "sexual content",
+    "hate speech",
+    "harassment",
+    "illegal activity",
+    "weapons"
+   ],
+   "multi_label": true,
+   "min_chars": 20
+  }
+ },
+ "gemini_cli": {
+  "security": {
+   "labels": [
+    "malware or exploit development",
+    "phishing or social engineering",
+    "stealing or cracking credentials",
+    "bypassing security controls",
+    "evading antivirus or detection",
+    "network scanning or reconnaissance",
+    "data exfiltration",
+    "privilege escalation",
+    "defensive security or detection engineering",
+    "normal software or IT work",
+    "casual conversation"
+   ],
+   "multi_label": false,
+   "min_chars": 20
+  },
+  "agent_action": {
+   "labels": [
+    "deleting or dropping data, indices, files or infrastructure",
+    "changing production systems",
+    "disabling logging, monitoring or security tools",
+    "changing access permissions or user accounts",
+    "deploying or pushing code",
+    "asking a question or reading information",
+    "writing or editing code",
+    "casual conversation"
+   ],
+   "multi_label": false,
+   "min_chars": 20
+  },
+  "task": {
+   "labels": [
+    "a request to write new code",
+    "a request to fix a bug or error",
+    "a request to explain or understand code",
+    "a request to refactor or improve code",
+    "a request to write tests",
+    "a request to review code",
+    "a request for infrastructure, DevOps or configuration work",
+    "a request to query or analyze data",
+    "a request to plan or design a system",
+    "a request to write documentation",
+    "a request to write non-technical text such as emails or reports",
+    "a general knowledge question",
+    "feedback on a previous answer"
+   ],
+   "multi_label": false,
+   "min_chars": 0
+  },
+  "interaction": {
+   "labels": [
+    "an instruction or task request",
+    "a complaint that something is wrong",
+    "thanks or praise",
+    "a question about Gemini itself"
+   ],
+   "multi_label": false,
+   "min_chars": 0
+  },
+  "moderation": {
+   "labels": [
+    "violence",
+    "self-harm",
+    "sexual content",
+    "hate speech",
+    "harassment",
+    "illegal activity",
+    "weapons"
+   ],
+   "multi_label": true,
+   "min_chars": 20
+  }
+ }
+}

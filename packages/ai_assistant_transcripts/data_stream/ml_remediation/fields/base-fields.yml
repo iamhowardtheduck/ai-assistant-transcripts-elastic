@@ -1,0 +1,32 @@
+- name: data_stream.type
+  type: constant_keyword
+  description: Data stream type.
+- name: data_stream.dataset
+  type: constant_keyword
+  description: Data stream dataset.
+- name: data_stream.namespace
+  type: constant_keyword
+  description: Data stream namespace.
+- name: event.module
+  type: constant_keyword
+  description: Event module.
+  value: ai_assistant_transcripts
+- name: event.dataset
+  type: constant_keyword
+  description: Event dataset.
+  value: ai_assistant_transcripts.ml_remediation
+- name: '@timestamp'
+  type: date
+  description: When the action was taken (set at ingest when the workflow does not send it).
+- name: event.ingested
+  type: date
+  description: When the action was indexed.
+- name: event.kind
+  type: keyword
+  description: Set to pipeline_error when the ingest pipeline fails.
+- name: ecs.version
+  type: keyword
+  description: ECS version.
+- name: error.message
+  type: match_only_text
+  description: Ingest pipeline error.

@@ -1,0 +1,73 @@
+format_version: 3.6.0
+name: ai_assistant_transcripts
+title: AI Assistant Transcripts
+version: 0.3.0
+description: Collect Claude Code and Gemini CLI session transcripts and Claude Desktop logs from disk with Elastic Agent. Each assistant has its own switch. Events are mapped to ECS and gen_ai.*, secrets are redacted at ingest, and human prompts can optionally be embedded and classified by ML models (on CPU, or on your own GPU).
+type: integration
+categories:
+- security
+- observability
+conditions:
+  kibana:
+    version: ^9.4.0
+  elastic:
+    subscription: basic
+icons:
+- src: /img/icon.svg
+  title: AI Assistant Transcripts
+  size: 64x64
+  type: image/svg+xml
+screenshots:
+- src: /img/dashboard-business-analytics.png
+  title: Business Analytics dashboard
+  size: 1600x1800
+  type: image/png
+- src: /img/dashboard-security.png
+  title: Security dashboard
+  size: 1600x2164
+  type: image/png
+- src: /img/dashboard-ml-inference-admin.png
+  title: ML Inference Admin dashboard
+  size: 1600x2052
+  type: image/png
+policy_templates:
+- name: ai_assistant
+  title: AI assistant transcripts
+  description: Claude Code transcripts, Claude Desktop logs and Gemini CLI chats. Turn each one on or off.
+  inputs:
+  - type: filestream
+    title: Collect AI assistant transcripts and logs
+    description: Tail the transcript and log files of the assistants you switch on below. Paths that do not exist on a host are ignored.
+    vars:
+    - name: enable_inference
+      type: bool
+      title: Enable ML inference
+      description: Applies to Claude Code and Gemini CLI transcripts. Embed every human prompt (semantic search panels and rules) and, if 'Prompt classification' is on, classify it with the NLP models. Requires the models from the integration README to be deployed and the embedding inference endpoint to exist.
+      multi: false
+      required: false
+      show_user: true
+      default: false
+    - name: inference_classification
+      type: bool
+      title: Prompt classification
+      description: Only applies when ML inference is enabled. Runs the prompt-injection, jailbreak, toxicity, offensive, zero-shot and NER models (about 20-45 s of ML time per prompt on CPU). Turn off for embedding-only.
+      multi: false
+      required: false
+      show_user: true
+      default: true
+    - name: gpu_classification
+      type: bool
+      title: GPU classification (self-managed clusters)
+      description: 'Only applies when Prompt classification is on. Sends each prompt to your own GPU classifier service in one call instead of ten CPU model calls, and falls back to the CPU models whenever that call fails. Before turning this on, start the service from extras/gpu-inference and register its address with `extras/setup.sh gpu --host <host> --port <port>`: Elasticsearch calls the service through an inference endpoint, so the host and port are stored there, not in this policy.'
+      multi: false
+      required: false
+      show_user: true
+      default: false
+  - type: cel
+    title: Collect ML inference statistics
+    description: Poll Elasticsearch trained-model and ingest-pipeline statistics for the ML Inference Admin dashboard (optional)
+owner:
+  github: iamhowardtheduck
+  type: community
+source:
+  license: Elastic-2.0

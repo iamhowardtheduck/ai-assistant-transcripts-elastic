@@ -1,7 +1,7 @@
 {
   "_notes": [
     "Models used by the classify pipeline. extras/setup.sh models imports any that are missing (eland via Docker) and starts or updates their deployments to match 'deployment'.",
-    "model_id must stay as listed unless you also change the model_id in packages/claude_code_transcripts/data_stream/transcript/elasticsearch/ingest_pipeline/classify.yml.",
+    "model_id must stay as listed unless you also change the model_id in packages/ai_assistant_transcripts/data_stream/claude_code_transcript/elasticsearch/ingest_pipeline/classify.yml (then run tools/gen_gemini.py and tools/build_gpu_groups.py).",
     "deployment: use either number_of_allocations (fixed) or adaptive_allocations. threads_per_allocation can only change with --restart.",
     "The 'reference' blocks record what ran on the reference cluster (3 ML nodes, CPU only, about 1.3 prompts/s); they are informational."
   ],

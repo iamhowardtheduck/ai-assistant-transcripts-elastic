@@ -1,0 +1,5 @@
+fields:
+  data_stream:
+    type: metrics
+    dataset: ai_assistant_transcripts.inference_stats
+    namespace: default

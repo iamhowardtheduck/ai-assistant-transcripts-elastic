@@ -19,7 +19,7 @@ These files are a copy of the Elastic ML Remediation Kit.
 | `ml-job-triage`, `ml-job-recovery`, `ml-delayed-data`, `ml-memory-and-model` | Elastic's `kibana-anomaly-detection` Agent Builder bundle | Anomaly detection job health: failed jobs, stopped datafeeds, delayed data (`query_delay`), memory limits, model snapshots. Safe fixes are automatic; the rest asks first. |
 | `ml-job-design-guide` | the bundle **and** the book index (below) | Searches the book and cites chapter and page when it recommends bucket_span, detectors, split fields, influencers, `query_delay` or memory sizing. |
 
-Every action is logged to this integration's `ml_remediation` data stream (`logs-claude_code_transcripts.ml_remediation-*`) and shown on the **[Claude Code Transcripts] ML Job Health & Remediation** dashboard; both ship in the package, so Fleet installs and upgrades them. The agent never deletes models, inference
+Every action is logged to this integration's `ml_remediation` data stream (`logs-ai_assistant_transcripts.ml_remediation-*`) and shown on the **[AI Assistant Transcripts] ML Job Health & Remediation** dashboard; both ship in the package, so Fleet installs and upgrades them. The agent never deletes models, inference
 endpoints, pipelines, jobs, datafeeds or snapshots. The anomaly detection part also installs three
 workflows and two alert rules (`--no-rules` skips the rules).
 
@@ -30,7 +30,7 @@ when one fires, ask the agent *"why is the ML Inference queue backing up?"*.
 
 **Prerequisites**
 - Elastic **9.5+** with **Agent Builder** and **Workflows** enabled, and an LLM connector set as Agent Builder's default.
-- The integration's **ML inference statistics** input turned on (Claude Code Transcripts policy), so the inference tools have data.
+- The integration's **ML inference statistics** input turned on (AI Assistant Transcripts policy), so the inference tools have data.
 - An API key (or user) that can manage Agent Builder, Workflows, alerting rules and ML, and write to the remediation log.
 - *Optional, for the anomaly detection skills:* register the tools and workflows (not the skills) of Elastic's
   `kibana-anomaly-detection` bundle from Elastic's agent skills (`elastic-kibana` plugin):
@@ -94,7 +94,7 @@ install.py, uninstall.py  idempotent stdlib-only installer (also usable directly
                         package's ml_remediation data stream when that exists, otherwise to an ml-remediation-log index
 ml-remediation/         agent, skills, tools, workflows, alert rules, ml-remediation-log index + pipeline
 knowledge-base/         build_passages.py and the ml-book-passages index template (bring your own book)
-dashboards/             ML Job Health & Remediation dashboard, used only when the Claude Code Transcripts package (0.2.7+) is not installed
+dashboards/             ML Job Health & Remediation dashboard, used only when the AI Assistant Transcripts package is not installed
 ```
 
 Apache License 2.0 (see [LICENSE](LICENSE)), separate from the integration's Elastic License 2.0.

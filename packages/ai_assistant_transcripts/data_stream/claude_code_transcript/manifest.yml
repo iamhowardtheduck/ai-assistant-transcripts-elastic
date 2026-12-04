@@ -1,0 +1,73 @@
+title: Claude Code transcripts
+type: logs
+dataset: claude_code.transcript
+streams:
+- input: filestream
+  title: Claude Code session transcripts
+  template_path: filestream.yml.hbs
+  description: One document per transcript line (user prompts, assistant responses, tool calls and results) from ~/.claude/projects. Turn this off if you do not use Claude Code.
+  vars:
+  - name: paths
+    type: text
+    title: Paths
+    description: Transcript files. `**` also picks up subagent transcripts. Paths that do not exist on a host are ignored.
+    multi: true
+    required: true
+    show_user: true
+    default:
+    - C:\Users\*\.claude\projects\**\*.jsonl
+    - /home/*/.claude/projects/**/*.jsonl
+    - /root/.claude/projects/**/*.jsonl
+    - /Users/*/.claude/projects/**/*.jsonl
+    - C:\Users\*\AppData\Roaming\Claude\local-agent-mode-sessions\**\*.jsonl
+    - C:\Users\*\AppData\Roaming\Claude\claude-code-sessions\**\*.jsonl
+    - /Users/*/Library/Application Support/Claude/local-agent-mode-sessions/**/*.jsonl
+    - /Users/*/Library/Application Support/Claude/claude-code-sessions/**/*.jsonl
+  - name: exclude_files
+    type: text
+    title: Exclude files
+    description: Regular expressions of files to skip. Cowork `audit.jsonl` uses another schema and duplicates conversation content.
+    multi: true
+    required: false
+    show_user: false
+    default:
+    - audit\.jsonl$
+  - name: ignore_older
+    type: text
+    title: Ignore older
+    description: Skip files not modified within this duration.
+    multi: false
+    required: false
+    show_user: false
+    default: 720h
+  - name: message_max_bytes
+    type: integer
+    title: Maximum line size (bytes)
+    description: Lines with pasted images or large tool output exceed the 10 MB default.
+    multi: false
+    required: false
+    show_user: false
+    default: 20971520
+  - name: tags
+    type: text
+    title: Tags
+    description: Extra tags.
+    multi: true
+    required: false
+    show_user: false
+    default: []
+  - name: processors
+    type: yaml
+    title: Processors
+    description: Agent-side processors applied before the ingest pipeline.
+    multi: false
+    required: false
+    show_user: false
+  - name: custom
+    type: yaml
+    title: Custom configurations
+    description: Extra filestream options, for example `take_over` when migrating from another filestream input (see the repository README).
+    multi: false
+    required: false
+    show_user: false
+  enabled: true
