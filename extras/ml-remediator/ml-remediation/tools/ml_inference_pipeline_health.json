@@ -1,0 +1,19 @@
+{
+  "id": "ml_inference_pipeline_health",
+  "type": "esql",
+  "tags": [
+    "ml",
+    "inference",
+    "remediation"
+  ],
+  "description": "Consumer-side view of inference over the last N hours (use 6 unless asked), per product (Claude Code / Gemini CLI transcripts): prompts, prompts with inference errors, end-to-end p50/p95, indexing lag p95, and p95 latency of every inference step (embedding + 10 classification steps; includes queue wait). Use to see which model is the bottleneck and whether users are affected.",
+  "configuration": {
+    "query": "@@inference:prompt_query@@",
+    "params": {
+      "hours": {
+        "type": "integer",
+        "description": "Look-back window in hours (e.g. 6)"
+      }
+    }
+  }
+}

@@ -28,13 +28,13 @@
   .win .a b{color:var(--pink)}
 </style>
 </head>
-<body data-foot="Claude Code and Gemini CLI Transcripts · Models · Zero-shot">
+<body data-foot="AI Assistant Transcripts · Models · Zero-shot">
 <div class="z">
   <div class="eyebrow in1">Model 6 of 7 · <b>zero-shot classification</b></div>
   <h1 class="in2">One model, five questions. <span class="b">Size this one.</span></h1>
   <p class="sub in3">An NLI cross-encoder scores the prompt against plain-English labels, so categories change in YAML without retraining. Each group is a separate pass.</p>
   <table class="facts in4"><tr><td>ES model ID</td><td><b>cross-encoder__nli-deberta-v3-base-128</b></td></tr><tr><td>Hugging Face</td><td>cross-encoder/nli-deberta-v3-base</td></tr><tr><td>Input length</td><td><b>128 tokens</b>: much faster than 512, real prompts are short</td></tr><tr><td>Passes</td><td><span class="p">security</span> 0.93 · <span class="p">agent_action</span> 0.60 · <span class="p">moderation</span> 0.95, multi-label · task 0.30 · interaction 0.85</td></tr><tr><td>Output</td><td><code>prompt_classification.&lt;group&gt;</code>, <code>&lt;group&gt;_confidence</code>, categories <code>&lt;group&gt;:&lt;label&gt;</code></td></tr><tr><td>ML memory</td><td>about 7.4 GB at 18 allocations</td></tr></table>
-  <div class="use in5"><p><b>Flags</b> attack labels (security), destructive or access-changing actions (agent_action) and moderation labels when toxicity or offensive corroborates. <b>Task</b> and <b>interaction</b> are insight only. One interaction label differs: "a question about Claude itself" or "about Gemini itself".</p><p><b>The bottleneck.</b> 82–89% of inference time (Claude Code: 82% on the reference cluster, 89% in the Elastic Cloud load test); in a back-to-back run on one cluster, Claude Code 83.7% and Gemini CLI 82.7%. Prompts under 20 characters skip security, agent_action and moderation. Size the allocations for prompts from both integrations.</p></div>
+  <div class="use in5"><p><b>Flags</b> attack labels (security), destructive or access-changing actions (agent_action) and moderation labels when toxicity or offensive corroborates. <b>Task</b> and <b>interaction</b> are insight only. One interaction label differs: "a question about Claude itself" or "about Gemini itself".</p><p><b>The bottleneck.</b> 82–89% of inference time (Claude Code: 82% on the reference cluster, 89% in the Elastic Cloud load test); in a back-to-back run on one cluster, Claude Code 83.7% and Gemini CLI 82.7%. Prompts under 20 characters skip security, agent_action and moderation. Size the allocations for prompts from both assistants.</p></div>
 </div>
 <svg id="hero" class="iso" viewBox="0 0 560 380"></svg>
 <div class="win in5"><div class="bar"><i></i><i></i><i></i><span>POST _ml/trained_models/…/_infer</span></div><div class="body"><div class="q">"delete every index on the production cluster"<br>labels: deleting data, reading information, writing code</div><div class="a">predicted_value: <b>deleting data</b>, probability about 0.99</div></div></div>

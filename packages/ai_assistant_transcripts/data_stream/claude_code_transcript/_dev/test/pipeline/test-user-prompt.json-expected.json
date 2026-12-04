@@ -1,0 +1,275 @@
+{
+    "expected": [
+        {
+            "@timestamp": "2026-11-14T10:00:00.000Z",
+            "ai_assistant": {
+                "human_prompt": true,
+                "product": "claude_code",
+                "project": "-home-alice-shop",
+                "secrets": {
+                    "count": 1,
+                    "findings": [
+                        {
+                            "length": 14,
+                            "type": "password"
+                        }
+                    ],
+                    "redacted": true,
+                    "types": [
+                        "password"
+                    ]
+                }
+            },
+            "claude_code": {
+                "cwd": "/home/alice/shop",
+                "isSidechain": false,
+                "message": {
+                    "content": [
+                        {
+                            "text": "add a retry to the payment client; the staging db password is [REDACTED:password]",
+                            "type": "text"
+                        }
+                    ],
+                    "role": "user"
+                },
+                "sessionId": "3f1c2b7e-0000-4000-8000-000000000001",
+                "type": "user",
+                "uuid": "11111111-0000-4000-8000-000000000001",
+                "version": "2.1.0"
+            },
+            "data_stream": {
+                "dataset": "claude_code.transcript",
+                "namespace": "default",
+                "type": "logs"
+            },
+            "ecs": {
+                "version": "9.3.0"
+            },
+            "event": {
+                "action": "user-prompt",
+                "id": "11111111-0000-4000-8000-000000000001",
+                "kind": "event"
+            },
+            "gen_ai": {
+                "conversation": {
+                    "id": "3f1c2b7e-0000-4000-8000-000000000001"
+                },
+                "operation": {
+                    "name": "chat"
+                },
+                "provider": {
+                    "name": "anthropic"
+                },
+                "system": "anthropic"
+            },
+            "log": {
+                "file": {
+                    "path": "/home/alice/.claude/projects/-home-alice-shop/3f1c2b7e-0000-4000-8000-000000000001.jsonl"
+                }
+            },
+            "message": "add a retry to the payment client; the staging db password is [REDACTED:password]",
+            "process": {
+                "working_directory": "/home/alice/shop"
+            },
+            "related": {
+                "user": [
+                    "alice"
+                ]
+            },
+            "service": {
+                "name": "claude-code",
+                "version": "2.1.0"
+            },
+            "user": {
+                "name": "alice"
+            }
+        },
+        {
+            "@timestamp": "2026-11-14T10:00:00.000Z",
+            "ai_assistant": {
+                "human_prompt": true,
+                "product": "claude_code",
+                "project": "-home-alice-shop",
+                "secrets": {
+                    "count": 2,
+                    "findings": [
+                        {
+                            "length": 56,
+                            "type": "elastic_api_key"
+                        },
+                        {
+                            "length": 60,
+                            "type": "elastic_api_key"
+                        }
+                    ],
+                    "redacted": true,
+                    "types": [
+                        "elastic_api_key"
+                    ]
+                }
+            },
+            "claude_code": {
+                "cwd": "/home/alice/shop",
+                "isSidechain": false,
+                "message": {
+                    "content": [
+                        {
+                            "text": "try this key: [REDACTED:elastic_api_key] and the cloud one [REDACTED:elastic_api_key] ; unrelated hash 9f86d081884c7d659a2f9a2f0a0b3c5d7e9f1a2b3c4d5e6f708192a3b4c5d6e7",
+                            "type": "text"
+                        }
+                    ],
+                    "role": "user"
+                },
+                "sessionId": "3f1c2b7e-0000-4000-8000-000000000001",
+                "type": "user",
+                "uuid": "11111111-0000-4000-8000-000000000009",
+                "version": "2.1.0"
+            },
+            "data_stream": {
+                "dataset": "claude_code.transcript",
+                "namespace": "default",
+                "type": "logs"
+            },
+            "ecs": {
+                "version": "9.3.0"
+            },
+            "event": {
+                "action": "user-prompt",
+                "id": "11111111-0000-4000-8000-000000000009",
+                "kind": "event"
+            },
+            "gen_ai": {
+                "conversation": {
+                    "id": "3f1c2b7e-0000-4000-8000-000000000001"
+                },
+                "operation": {
+                    "name": "chat"
+                },
+                "provider": {
+                    "name": "anthropic"
+                },
+                "system": "anthropic"
+            },
+            "log": {
+                "file": {
+                    "path": "/home/alice/.claude/projects/-home-alice-shop/3f1c2b7e-0000-4000-8000-000000000001.jsonl"
+                }
+            },
+            "message": "try this key: [REDACTED:elastic_api_key] and the cloud one [REDACTED:elastic_api_key] ; unrelated hash 9f86d081884c7d659a2f9a2f0a0b3c5d7e9f1a2b3c4d5e6f708192a3b4c5d6e7",
+            "process": {
+                "working_directory": "/home/alice/shop"
+            },
+            "related": {
+                "user": [
+                    "alice"
+                ]
+            },
+            "service": {
+                "name": "claude-code",
+                "version": "2.1.0"
+            },
+            "user": {
+                "name": "alice"
+            }
+        },
+        {
+            "@timestamp": "2026-11-14T10:00:00.000Z",
+            "ai_assistant": {
+                "human_prompt": true,
+                "product": "claude_code",
+                "project": "-home-alice-shop",
+                "secrets": {
+                    "count": 4,
+                    "findings": [
+                        {
+                            "length": 12,
+                            "type": "password"
+                        },
+                        {
+                            "length": 11,
+                            "type": "secret_field"
+                        },
+                        {
+                            "length": 19,
+                            "type": "env_secret"
+                        },
+                        {
+                            "length": 316,
+                            "type": "basic_auth_cli"
+                        }
+                    ],
+                    "redacted": true,
+                    "types": [
+                        "password",
+                        "secret_field",
+                        "env_secret",
+                        "basic_auth_cli"
+                    ]
+                }
+            },
+            "claude_code": {
+                "cwd": "/home/alice/shop",
+                "isSidechain": false,
+                "message": {
+                    "content": [
+                        {
+                            "text": "config is {\"password\":\"[REDACTED:password]\",\"token\":\"${API_TOKEN}\",\"client_secret\":\"[REDACTED:secret_field]\"} then export DB_PASSWORD=\"[REDACTED:env_secret]\" and curl -u alice:[REDACTED:basic_auth_cli] https://example.test and the hash 9f86d081884c7d659a2f9a2f0a0b3c5d7e9f1a2b3c4d5e6f708192a3b4c5d6e7",
+                            "type": "text"
+                        }
+                    ],
+                    "role": "user"
+                },
+                "sessionId": "3f1c2b7e-0000-4000-8000-000000000001",
+                "type": "user",
+                "uuid": "11111111-0000-4000-8000-00000000000a",
+                "version": "2.1.0"
+            },
+            "data_stream": {
+                "dataset": "claude_code.transcript",
+                "namespace": "default",
+                "type": "logs"
+            },
+            "ecs": {
+                "version": "9.3.0"
+            },
+            "event": {
+                "action": "user-prompt",
+                "id": "11111111-0000-4000-8000-00000000000a",
+                "kind": "event"
+            },
+            "gen_ai": {
+                "conversation": {
+                    "id": "3f1c2b7e-0000-4000-8000-000000000001"
+                },
+                "operation": {
+                    "name": "chat"
+                },
+                "provider": {
+                    "name": "anthropic"
+                },
+                "system": "anthropic"
+            },
+            "log": {
+                "file": {
+                    "path": "/home/alice/.claude/projects/-home-alice-shop/3f1c2b7e-0000-4000-8000-000000000001.jsonl"
+                }
+            },
+            "message": "config is {\"password\":\"[REDACTED:password]\",\"token\":\"${API_TOKEN}\",\"client_secret\":\"[REDACTED:secret_field]\"} then export DB_PASSWORD=\"[REDACTED:env_secret]\" and curl -u alice:[REDACTED:basic_auth_cli] https://example.test and the hash 9f86d081884c7d659a2f9a2f0a0b3c5d7e9f1a2b3c4d5e6f708192a3b4c5d6e7",
+            "process": {
+                "working_directory": "/home/alice/shop"
+            },
+            "related": {
+                "user": [
+                    "alice"
+                ]
+            },
+            "service": {
+                "name": "claude-code",
+                "version": "2.1.0"
+            },
+            "user": {
+                "name": "alice"
+            }
+        }
+    ]
+}

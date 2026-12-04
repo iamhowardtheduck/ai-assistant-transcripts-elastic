@@ -1,0 +1,1498 @@
+---
+description: Gemini CLI chat records (JSONL) to ECS + gen_ai.*, with secret redaction
+processors:
+- drop:
+    description: Keep only message records (JSON parse failures are kept for troubleshooting)
+    if: ctx.gemini_cli != null && ctx.gemini_cli.type != 'user' && ctx.gemini_cli.type != 'gemini'
+    tag: drop_keep_only_message_records
+- date:
+    ignore_failure: true
+    formats:
+    - ISO8601
+    field: gemini_cli.timestamp
+    tag: date_gemini_cli_timestamp
+- set:
+    field: event.kind
+    value: event
+    tag: set_event_kind
+- set:
+    field: service.name
+    value: gemini-cli
+    tag: set_service_name
+- set:
+    description: OTel well-known provider value for the Gemini API
+    field: gen_ai.provider.name
+    value: gcp.gemini
+    tag: set_gen_ai_provider_name
+- set:
+    description: ECS name (deprecated in OTel), kept for ECS consumers
+    field: gen_ai.system
+    value: gcp.gemini
+    tag: set_gen_ai_system
+- set:
+    ignore_empty_value: true
+    field: event.id
+    copy_from: gemini_cli.id
+    tag: set_event_id
+- set:
+    ignore_empty_value: true
+    field: gen_ai.response.model
+    copy_from: gemini_cli.model
+    tag: set_gen_ai_response_model
+- set:
+    field: gen_ai.response.id
+    copy_from: gemini_cli.id
+    if: ctx.gemini_cli?.type == 'gemini' && ctx.gemini_cli?.id != null
+    tag: set_gen_ai_response_id
+- set:
+    field: ecs.version
+    value: 9.3.0
+    tag: set_ecs_version
+- grok:
+    ignore_failure: true
+    field: log.file.path
+    patterns:
+    - (?i)%{SEP}(?:Users|home)%{SEP}%{SEG:user.name}%{SEP}\.gemini%{SEP}tmp%{SEP}%{SEG:gemini_cli.project}%{SEP}chats%{SEP}(?:%{SEG:gemini_cli.parent_session_id}%{SEP})?%{SEG:gen_ai.conversation.id}\.jsonl$
+    - ^/%{ROOTUSER:user.name}/\.gemini/tmp/%{SEG:gemini_cli.project}/chats/(?:%{SEG:gemini_cli.parent_session_id}/)?%{SEG:gen_ai.conversation.id}\.jsonl$
+    description: 'User, project, session and parent session (subagents) from the file path: <home>/.gemini/tmp/<project>/chats/[<parent session>/]<session>.jsonl'
+    ignore_missing: true
+    pattern_definitions:
+      SEG: '[^\\/]+'
+      ROOTUSER: root
+      SEP: '[\\/]'
+    tag: grok_log_file_path
+- append:
+    field: related.user
+    allow_duplicates: false
+    if: ctx.user?.name != null
+    value: '{{{user.name}}}'
+    tag: append_related_user
+- remove:
+    field: message
+    ignore_missing: true
+    tag: remove_message
+- script:
+    description: Normalise content to a list of parts, flatten text into ECS message, classify the record
+    tag: flatten-and-classify
+    lang: painless
+    if: ctx.gemini_cli != null
+    source: |
+      def g = ctx.gemini_cli;
+      // content is a plain string (model) or a list of parts (user); store one shape
+      if (g.content instanceof String) {
+        Map p = new HashMap(); p.put('text', g.content);
+        List l = new ArrayList(); l.add(p); g.content = l;
+      }
+      StringBuilder sb = new StringBuilder();
+      List respIds = new ArrayList(); List respNames = new ArrayList();
+      boolean respError = false;
+      if (g.content instanceof List) {
+        for (def p : g.content) {
+          if (!(p instanceof Map)) { continue; }
+          if (p.text instanceof String && p.thought != true) {
+            if (sb.length() > 0) { sb.append((char) 10); }
+            sb.append((String) p.text);
+          }
+          def fr = p.functionResponse;
+          if (fr instanceof Map) {
+            if (fr.id != null && !respIds.contains(fr.id.toString())) { respIds.add(fr.id.toString()); }
+            if (fr.name != null && !respNames.contains(fr.name.toString())) { respNames.add(fr.name.toString()); }
+            if (fr.response instanceof Map && fr.response.error != null) { respError = true; }
+          }
+        }
+      }
+      String text = sb.toString();
+      if (text.length() > 0) { ctx.message = text; }
+
+      // tool calls on model records; result / resultDisplay duplicate the functionResponse record
+      List calls = g.toolCalls instanceof List ? (List) g.toolCalls : new ArrayList();
+      List callIds = new ArrayList(); List callNames = new ArrayList();
+      boolean callError = false; boolean callOk = true;
+      for (def t : calls) {
+        if (!(t instanceof Map)) { continue; }
+        t.remove('result'); t.remove('resultDisplay');
+        if (t.id != null && !callIds.contains(t.id.toString())) { callIds.add(t.id.toString()); }
+        if (t.name != null && !callNames.contains(t.name.toString())) { callNames.add(t.name.toString()); }
+        if (t.status == 'error' || t.status == 'cancelled') { callError = true; }
+        if (t.status != 'success') { callOk = false; }
+      }
+
+      String action; String op = null;
+      if (g.type == 'user') {
+        boolean slash = text.length() > 1 && text.charAt(0) == (char) 47 && Character.isLetter(text.charAt(1)) && text.indexOf('/', 1) < 0;
+        if (!respIds.isEmpty() || !respNames.isEmpty())  { action = 'tool-result'; op = 'execute_tool'; }
+        else if (text.startsWith('<session_context>'))   { action = 'system-notification'; }
+        else if (slash)                                   { action = 'local-command'; }
+        else if (g.parent_session_id != null)            { action = 'subagent-prompt'; op = 'invoke_agent'; }
+        else                                              { action = 'user-prompt'; op = 'chat'; }
+      } else {
+        if (!calls.isEmpty())        { action = 'tool-use'; }
+        else if (text.length() > 0)  { action = 'assistant-response'; }
+        else                         { action = 'assistant-thinking'; }
+        op = 'chat';
+      }
+      if (ctx.event == null) { ctx.event = new HashMap(); }
+      ctx.event.action = action;
+      if (action == 'tool-result') { ctx.event.outcome = respError ? 'failure' : 'success'; }
+      else if (action == 'tool-use') { ctx.event.outcome = callError ? 'failure' : (callOk ? 'success' : 'unknown'); }
+      g.human_prompt = (action == 'user-prompt');
+      g.session_kind = g.parent_session_id != null ? 'subagent' : 'main';
+      if (!callNames.isEmpty()) { g.tool_names = callNames; }
+
+      if (ctx.gen_ai == null) { ctx.gen_ai = new HashMap(); }
+      def ga = ctx.gen_ai;
+      if (op != null) { ga.operation = ['name': op]; }
+      List ids = !callIds.isEmpty() ? callIds : respIds;
+      List names = !callNames.isEmpty() ? callNames : respNames;
+      if (!ids.isEmpty() || !names.isEmpty()) {
+        Map tool = new HashMap();
+        if (!ids.isEmpty()) { tool.put('call', ['id': ids]); }
+        if (!names.isEmpty()) { tool.put('name', names); }
+        ga.tool = tool;
+      }
+
+      // Gemini CLI appends a model record again each time it grows (tokens attached,
+      // then toolCalls). Only the version without toolCalls carries token usage, so a
+      // turn is counted once; the tool-use version drops its copy of the counts.
+      def tk = g.tokens;
+      if (g.type == 'gemini' && tk instanceof Map) {
+        if (calls.isEmpty()) {
+          long inp = tk.input instanceof Number ? ((Number) tk.input).longValue() : 0L;
+          long out = tk.output instanceof Number ? ((Number) tk.output).longValue() : 0L;
+          long th = tk.thoughts instanceof Number ? ((Number) tk.thoughts).longValue() : 0L;
+          long ca = tk.cached instanceof Number ? ((Number) tk.cached).longValue() : 0L;
+          // Gemini's prompt count already includes cached tokens (as OTel expects);
+          // thinking tokens are billed as output, so they are added to output_tokens.
+          ga.usage = ['input_tokens': inp, 'output_tokens': out + th, 'cache_read': ['input_tokens': ca]];
+        } else {
+          g.remove('tokens');
+        }
+      }
+      // version marker for the document _id: the record's state, so each growth step is a new document
+      g._version = 't' + (g.tokens != null ? '1' : '0') + 'c' + calls.size();
+- fingerprint:
+    description: 'Stable _id: host + file + record id + version. Resumed sessions re-append earlier records to the same file; same record -> same _id'
+    tag: fingerprint_id
+    fields:
+    - host.name
+    - log.file.path
+    - gemini_cli.id
+    - gemini_cli._version
+    target_field: _tmp.id
+    ignore_missing: true
+    if: ctx.gemini_cli?.id != null
+- set:
+    field: _id
+    copy_from: _tmp.id
+    if: ctx._tmp?.id != null
+    tag: set_id
+- remove:
+    description: Temporary fields and the raw timestamp (now @timestamp)
+    ignore_missing: true
+    field:
+    - _tmp
+    - gemini_cli._version
+    - gemini_cli.timestamp
+    tag: remove_temp_fields
+- script:
+    on_failure:
+    - append:
+        field: gemini_cli.secrets.errors
+        value: redaction script failed
+        tag: redact-secrets_on_failure_append_gemini_cli_secrets_errors
+    - script:
+        tag: redact-secrets_on_failure_fail_closed
+        lang: painless
+        description: 'Fail closed: drop the text that could not be scanned'
+        source: |
+          // Fail closed: text that was not scanned for secrets is not stored.
+          if (ctx.message != null) { ctx.message = '[REDACTED:redaction_failed]'; }
+          def g = ctx.gemini_cli;
+          if (g != null) { g.remove('content'); g.remove('toolCalls'); g.remove('thoughts'); g.remove('tool_input'); }
+          if (ctx.tags instanceof List) { ctx.tags.removeIf(t -> t == 'ai_assistant_embed' || t == 'ai_assistant_classify' || t == 'ai_assistant_gpu'); } else { ctx.tags = new ArrayList(); }
+          if (!ctx.tags.contains('secret_redaction_failed')) { ctx.tags.add('secret_redaction_failed'); }
+    description: Detect and redact secrets in message, content, toolCalls and thoughts (type + length only)
+    tag: redact-secrets
+    source: |
+      // plausible() decides whether a captured value looks like a real secret rather than a
+      // placeholder or prose: stop words ("required", "your", ...), template variables ($VAR,
+      // <value>, {value}, %VAR%), paths, masks such as **** or xxxx, and our own
+      // [REDACTED:...] marker are rejected. With strong set, the value must also contain a
+      // digit or symbol; this is used for the plain-language "password is X" pattern.
+      boolean plausible(String v, List stop, boolean strong) {
+        if (v == null) {
+          return false;
+        }
+        String s = v.trim();
+        while (s.length() > 0 && ".,;:!?)]}'\"`".indexOf(s.substring(s.length() - 1)) >= 0) {
+          s = s.substring(0, s.length() - 1);
+        }
+        if (s.length() < 4) {
+          return false;
+        }
+        if (stop.contains(s.toLowerCase())) {
+          return false;
+        }
+        if (s.startsWith('[REDACTED')) {
+          return false;
+        }
+
+        // A leading $ < { % / ~ or . marks a variable, placeholder or path.
+        char c0 = s.charAt(0);
+        if (c0 == (char) 36 || c0 == (char) 60 || c0 == (char) 123 || c0 == (char) 37
+            || c0 == (char) 47 || c0 == (char) 126 || c0 == (char) 46) {
+          return false;
+        }
+
+        // A value made only of * x X or . is a mask.
+        boolean allMask = true;
+        for (int i = 0; i < s.length(); i++) {
+          char ch = s.charAt(i);
+          if (ch != (char) 42 && ch != (char) 120 && ch != (char) 88 && ch != (char) 46) {
+            allMask = false;
+            break;
+          }
+        }
+        if (allMask) {
+          return false;
+        }
+
+        if (!strong) {
+          return true;
+        }
+        for (int i = 0; i < s.length(); i++) {
+          if (!Character.isLetter(s.charAt(i))) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      // keyPlausible() is the check for a value whose key names a credential, such as
+      // "password": "...". The key already says that the value is a secret, so a leading
+      // $ / % or ~ does not make it a variable or a path: only a complete placeholder
+      // ($VAR and %VAR% in upper case, ${...}, <value>, {value}, {{value}}), a mask, a stop word or our own
+      // [REDACTED:...] marker is rejected.
+      boolean keyPlausible(String v, List stop) {
+        if (v == null || v.length() < 4) {
+          return false;
+        }
+        if (stop.contains(v.trim().toLowerCase()) || v.startsWith('[REDACTED')) {
+          return false;
+        }
+        if (v =~ /^(?:\$[A-Z_][A-Z0-9_]*|\$\{[^{}]*\}|<[^<>]*>|\{\{?[^{}]*\}\}?|%[A-Z_][A-Z0-9_]*%|[*xX.]+)$/) {
+          return false;
+        }
+        return true;
+      }
+
+      // mixed() is true when a value has both a letter and a digit.
+      boolean mixed(String v) {
+        boolean d = false;
+        boolean l = false;
+        for (int i = 0; i < v.length(); i++) {
+          char ch = v.charAt(i);
+          if (Character.isDigit(ch)) {
+            d = true;
+          } else if (Character.isLetter(ch)) {
+            l = true;
+          }
+        }
+        return d && l;
+      }
+
+      // hit() records one finding. Values are de-duplicated, so the first (most specific)
+      // type to claim a value wins. The value itself is kept only in memory, in seen, for
+      // the replacement step; the finding records its type and length.
+      // hit() trims trailing punctuation from values found in free text; hitExact() is used
+      // when the value's boundaries are known, as for a JSON string.
+      void hit(List f, List seen, String type, String raw) {
+        String val = raw.trim();
+        while (val.length() > 0 && ".,;:!?)]}'\"`".indexOf(val.substring(val.length() - 1)) >= 0) {
+          val = val.substring(0, val.length() - 1);
+        }
+        hitExact(f, seen, type, val);
+      }
+
+      void hitExact(List f, List seen, String type, String val) {
+        // Weak, context-free types need longer values.
+        int minLen = (type == 'password' || type == 'sudo_password') ? 4 : 6;
+        if (val.length() < minLen || seen.contains(val)) {
+          return;
+        }
+        seen.add(val);
+        Map m = new HashMap();
+        m.put('type', type);
+        m.put('length', val.length());
+        f.add(m);
+      }
+
+      // variant() adds another written form of a found value (such as its raw, escaped JSON
+      // text) to the values to replace. It is marked as a variant so that it is not counted
+      // as a separate finding.
+      void variant(List f, List seen, String type, String val) {
+        if (val.length() < 4 || seen.contains(val)) {
+          return;
+        }
+        seen.add(val);
+        Map m = new HashMap();
+        m.put('type', type);
+        m.put('variant', true);
+        f.add(m);
+      }
+
+      // unescapeOne() decodes the JSON escape sequence that starts with the backslash at
+      // t[i], appends the decoded character to sb, and returns the index after the sequence.
+      int unescapeOne(String t, int i, StringBuilder sb) {
+        char e = t.charAt(i + 1);
+        if (e == (char) 110) {
+          sb.append((char) 10);
+        } else if (e == (char) 116) {
+          sb.append((char) 9);
+        } else if (e == (char) 114) {
+          sb.append((char) 13);
+        } else if (e == (char) 98) {
+          sb.append((char) 8);
+        } else if (e == (char) 102) {
+          sb.append((char) 12);
+        } else if (e == (char) 117 && i + 5 < t.length()) {
+          try {
+            sb.append((char) Integer.parseInt(t.substring(i + 2, i + 6), 16));
+            return i + 6;
+          } catch (NumberFormatException x) {
+            sb.append(e);
+          }
+        } else {
+          // \" \\ \/ and anything else: the character itself.
+          sb.append(e);
+        }
+        return i + 2;
+      }
+
+      // jsonString() reads a JSON string value from t, starting at i (just after its opening
+      // quote) and following escapes up to the closing quote, or to the end of t when the
+      // line was cut short. It returns the decoded value and the index of the closing quote.
+      List jsonString(String t, int i) {
+        StringBuilder sb = new StringBuilder();
+        int n = t.length();
+        while (i < n) {
+          char c = t.charAt(i);
+          if (c == (char) 34) {
+            break;
+          }
+          if (c == (char) 92 && i + 1 < n) {
+            i = unescapeOne(t, i, sb);
+          } else {
+            sb.append(c);
+            i++;
+          }
+        }
+        return [sb.toString(), i];
+      }
+
+      // jsonEscape() escapes a value the way JSON.stringify does: quote, backslash and
+      // control characters. A value found decoded (in the parsed payload) is written escaped
+      // in message, so both forms must be replaced.
+      String jsonEscape(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+          char c = s.charAt(i);
+          if (c == (char) 34 || c == (char) 92) {
+            sb.append((char) 92);
+            sb.append(c);
+          } else if (c == (char) 10) {
+            sb.append('\\n');
+          } else if (c == (char) 13) {
+            sb.append('\\r');
+          } else if (c == (char) 9) {
+            sb.append('\\t');
+          } else if (c == (char) 8) {
+            sb.append('\\b');
+          } else if (c == (char) 12) {
+            sb.append('\\f');
+          } else if (c < (char) 32) {
+            String h = Integer.toHexString((int) c);
+            sb.append('\\u');
+            sb.append('0000'.substring(h.length()));
+            sb.append(h);
+          } else {
+            sb.append(c);
+          }
+        }
+        return sb.toString();
+      }
+
+      // escapedJsonString() is jsonString() for JSON that is itself written inside a JSON
+      // string (\"key\": \"value\"). It starts at i, just after the opening \", undoes the
+      // outer level of escaping one character at a time and stops at the closing \". It
+      // returns the decoded value and the index in t where the value ends, so that the
+      // caller can also take the value exactly as it is written in the line.
+      List escapedJsonString(String t, int i) {
+        StringBuilder inner = new StringBuilder();
+        StringBuilder one = new StringBuilder();
+        int n = t.length();
+        boolean innerEscape = false;
+        while (i < n) {
+          int next = i + 1;
+          char c = t.charAt(i);
+          if (c == (char) 92 && i + 1 < n) {
+            one.setLength(0);
+            next = unescapeOne(t, i, one);
+            c = one.charAt(0);
+          }
+          if (innerEscape) {
+            innerEscape = false;
+          } else if (c == (char) 92) {
+            innerEscape = true;
+          } else if (c == (char) 34) {
+            break;
+          }
+          inner.append(c);
+          i = next;
+        }
+        return [jsonString(inner.toString(), 0).get(0), i];
+      }
+
+      // valueEnd() returns the index where an unquoted value that starts at i ends: at
+      // whitespace, at one of the delimiter characters, or at the end of the text. The
+      // context patterns use a short window only to find where a value starts; the value
+      // is then read to its real end, however long it is.
+      int valueEnd(String t, int i, String delims) {
+        int n = t.length();
+        while (i < n) {
+          char c = t.charAt(i);
+          if (Character.isWhitespace(c) || delims.indexOf(t.substring(i, i + 1)) >= 0) {
+            break;
+          }
+          i++;
+        }
+        return i;
+      }
+
+      // readValue() reads the value that starts at i and returns [value, raw, quoted].
+      // A value in "double quotes" or \"escaped quotes\" is read to its closing quote,
+      // following escapes; raw is then the value as written in the line. A value in
+      // 'single quotes' is read to the next single quote. A quoted value with no closing
+      // quote runs to the end of the text, so that a line that was cut short does not keep
+      // the rest of a secret. Any other value ends as valueEnd() describes.
+      List readValue(String t, int i, String delims) {
+        int n = t.length();
+        if (i >= n) {
+          return [null, null, false];
+        }
+        char c = t.charAt(i);
+        if (c == (char) 34) {
+          List r = jsonString(t, i + 1);
+          return [r.get(0), t.substring(i + 1, (int) r.get(1)), true];
+        }
+        if (c == (char) 92 && i + 1 < n && t.charAt(i + 1) == (char) 34) {
+          List r = escapedJsonString(t, i + 2);
+          return [r.get(0), t.substring(i + 2, (int) r.get(1)), true];
+        }
+        if (c == (char) 39) {
+          int e = t.indexOf("'", i + 1);
+          if (e < 0) {
+            e = n;
+          }
+          return [t.substring(i + 1, e), null, true];
+        }
+        return [t.substring(i, valueEnd(t, i, delims)), null, false];
+      }
+
+      // contextHit() records a value returned by readValue(). A quoted value is recorded
+      // exactly, together with its written form; an unquoted one goes through hit(), which
+      // trims trailing punctuation.
+      void contextHit(List f, List seen, List stop, String type, List r, int minLen) {
+        String val = (String) r.get(0);
+        if (val == null || val.length() < minLen || !plausible(val, stop, false)) {
+          return;
+        }
+        if ((boolean) r.get(2)) {
+          hitExact(f, seen, type, val);
+          if (r.get(1) != null) {
+            variant(f, seen, type, (String) r.get(1));
+          }
+        } else {
+          hit(f, seen, type, val);
+        }
+      }
+
+      // findAll() records every match of a fixed-format pattern. Each pattern runs in its own
+      // try/catch so a pattern that fails (for example, on the regex complexity limit) only
+      // adds its name to errs. The exception message is not kept, because Painless regex
+      // errors echo the input text.
+      void findAll(String text, Pattern p, int group, String type, String name,
+                   List f, List seen, List errs) {
+        try {
+          Matcher m = p.matcher(text);
+          while (m.find()) {
+            hit(f, seen, type, m.group(group));
+          }
+        } catch (Exception e) {
+          errs.add(name);
+        }
+      }
+
+      // sensitiveKey() is true when a field or JSON key names a credential. The key is
+      // lowercased and stripped of _ - and . first, so apiKey, api_key and API-KEY all match.
+      boolean sensitiveKey(def k, def params) {
+        if (k == null) {
+          return false;
+        }
+        String n = k.toString().toLowerCase().replace('_', '').replace('-', '').replace('.', '');
+        if (params.secret_keys.contains(n)) {
+          return true;
+        }
+        for (def sfx : params.secret_key_suffixes) {
+          if (n.endsWith((String) sfx)) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      String keyType(def k) {
+        String n = k.toString().toLowerCase();
+        return (n.indexOf('pass') >= 0 || n.indexOf('pwd') >= 0) ? 'password' : 'secret_field';
+      }
+
+      // keyHit() records the string value of a map entry whose key names a credential.
+      void keyHit(List f, List seen, def k, def v, def params) {
+        if (!(v instanceof String) || !sensitiveKey(k, params)) {
+          return;
+        }
+        // The whole value is the secret, whatever its length.
+        String s = (String) v;
+        if (!keyPlausible(s, params.stop)) {
+          return;
+        }
+        hitExact(f, seen, keyType(k), s);
+      }
+
+      // scan() finds credentials in one string and records each one with hit().
+      //
+      // Intent: catch secrets that end up in log lines and MCP messages (pasted tokens,
+      // connection strings, CLI flags, "the password is ..." in prose) with few false
+      // positives, and never fail the document because of the scan.
+      //
+      // Approach, from most to least specific. Because hit() de-duplicates by value, a value
+      // keeps the type of the first pattern that found it.
+      //   1. Fixed-format tokens with a distinctive prefix or shape: cloud and SaaS API keys,
+      //      PEM private key blocks, JWTs and Authorization headers. One regex each.
+      //   2. JSON "key": "value" pairs, including backslash-escaped JSON, where the key names
+      //      a credential (params.secret_keys and params.secret_key_suffixes).
+      //   3. Context patterns: NAME=value with NAME containing PASSWORD, SECRET, TOKEN or
+      //      API_KEY; echo ... | sudo -S; curl "user = name:pass" configs; -u/--user CLI
+      //      credentials; plain-language "password is X"; and scheme://user:pass@host URLs.
+      //      These find a keyword with indexOf and run a short, anchored regex on a bounded
+      //      window after it, instead of one unanchored regex over the whole text. That keeps
+      //      the cost linear in the text length and avoids backtracking on long lines.
+      // Captured values from groups 2 and 3 must also pass plausible().
+      void scan(String text, List f, List seen, List errs, def params) {
+        if (text == null || text.length() < 4) {
+          return;
+        }
+        List stop = params.stop;
+        def m;
+
+        // 1. Fixed-format tokens.
+        findAll(text, /A(?:KIA|SIA|BIA|CCA)[0-9A-Z]{16}/, 0,
+            'aws_access_key', 'aws_access_key', f, seen, errs);
+        findAll(text, /(?i)aws[_ \-]?secret[_ \-]?(?:access[_ \-]?)?key["']?\s?[=:]\s?['"]?([A-Za-z0-9\/+=]{40})(?![A-Za-z0-9\/+=])/, 1,
+            'aws_secret_key', 'aws_secret_key', f, seen, errs);
+        findAll(text, /gh[pousr]_[A-Za-z0-9]{36}/, 0,
+            'github_token', 'github_token', f, seen, errs);
+        findAll(text, /github_pat_[A-Za-z0-9_]{60,}/, 0,
+            'github_token', 'github_pat', f, seen, errs);
+        findAll(text, /glpat-[A-Za-z0-9_\-]{20,}/, 0,
+            'gitlab_token', 'gitlab_token', f, seen, errs);
+        findAll(text, /xox[abposr]-[A-Za-z0-9\-]{10,}/, 0,
+            'slack_token', 'slack_token', f, seen, errs);
+        findAll(text, /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/]{20,}/, 0,
+            'slack_webhook', 'slack_webhook', f, seen, errs);
+        findAll(text, /sk-ant-[A-Za-z0-9_\-]{20,}/, 0,
+            'anthropic_api_key', 'anthropic_api_key', f, seen, errs);
+        findAll(text, /(?<![A-Za-z0-9])sk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_\-]{32,}/, 0,
+            'openai_api_key', 'openai_api_key', f, seen, errs);
+        findAll(text, /AIza[0-9A-Za-z_\-]{35}/, 0,
+            'google_api_key', 'google_api_key', f, seen, errs);
+        findAll(text, /(?<![A-Za-z0-9_])essu_[A-Za-z0-9+\/=_\-]{32,}/, 0,
+            'elastic_api_key', 'elastic_cloud_api_key', f, seen, errs);
+        // An Elasticsearch API key in its encoded form is base64 of id:key. Decode each
+        // candidate and redact it only when it has that shape, so that hashes and other
+        // base64 of the same length are left alone.
+        try {
+          Matcher keyMatcher = /(?<![A-Za-z0-9+\/=])[A-Za-z0-9+\/]{56,64}={0,2}(?![A-Za-z0-9+\/=])/.matcher(text);
+          while (keyMatcher.find()) {
+            String decoded = null;
+            try {
+              decoded = keyMatcher.group().decodeBase64();
+            } catch (Exception e) {
+              decoded = null;
+            }
+            if (decoded != null && decoded =~ /^[A-Za-z0-9_\-]{20,22}:[A-Za-z0-9_\-]{22}$/) {
+              hit(f, seen, 'elastic_api_key', keyMatcher.group());
+            }
+          }
+        } catch (Exception e) {
+          errs.add('elastic_api_key');
+        }
+        findAll(text, /[sr]k_live_[0-9A-Za-z]{24,}/, 0,
+            'stripe_key', 'stripe_key', f, seen, errs);
+        // The whole PEM block: BEGIN line, optional headers, base64 body (raw or with
+        // escaped \r\n newlines, as in JSON text) and END line.
+        findAll(text, /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:(?:\\r)?(?:\\n|\r?\n)[A-Za-z\-]{2,16}: ?[^\r\n\\]*)*(?:[A-Za-z0-9+\/=\r\n]|\\[rn])*(?:-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----)?/, 0,
+            'private_key', 'private_key', f, seen, errs);
+        findAll(text, /eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}/, 0,
+            'jwt', 'jwt', f, seen, errs);
+        findAll(text, /(?i)authorization\s?[:=]\s?['"]?(?:apikey|bearer|basic) ([A-Za-z0-9+\/=._\-]{16,})/, 1,
+            'auth_header', 'auth_header', f, seen, errs);
+
+        // 2. "key": "value" in JSON text where the key names a credential, including JSON
+        // that is itself escaped inside a string (\"key\": \"value\"). The regex finds only the
+        // key and the opening quote of the value; jsonString() then reads the value up to its
+        // closing quote, following escapes, so a value with spaces, escaped quotes or any
+        // length is redacted whole.
+        try {
+          m = /\\?"([A-Za-z0-9_.\-]{1,64})\\?"\s{0,8}:\s{0,8}(\\?)"/.matcher(text);
+          while (m.find()) {
+            String key = m.group(1);
+            if (!sensitiveKey(key, params)) {
+              continue;
+            }
+            int vs = m.end();
+            String val;
+            String raw = null;
+            if (m.group(2).isEmpty()) {
+              List r = jsonString(text, vs);
+              val = (String) r.get(0);
+              raw = text.substring(vs, (int) r.get(1));
+            } else {
+              // Escaped JSON: read the value through one level of escaping.
+              List r = escapedJsonString(text, vs);
+              val = (String) r.get(0);
+              raw = text.substring(vs, (int) r.get(1));
+            }
+            if (keyPlausible(val, stop)) {
+              hitExact(f, seen, keyType(key), val);
+              // The value as written in the line, which may use escapes such as A.
+              if (raw != null) {
+                variant(f, seen, keyType(key), raw);
+              }
+            }
+          }
+        } catch (Exception e) {
+          errs.add('json_secret_field');
+        }
+
+        // 3a. NAME=value or "NAME": "value", where NAME is an upper-case identifier that
+        // contains one of params.env_keywords. The identifier is widened around the
+        // keyword by hand; an anchored regex on a short window then finds where the value
+        // starts, and readValue() reads it to its end, quoted or not.
+        try {
+          int tl = text.length();
+          for (def kwd : params.env_keywords) {
+            String kw = (String) kwd;
+            int from = 0;
+            while (true) {
+              int p = text.indexOf(kw, from);
+              if (p < 0) {
+                break;
+              }
+              from = p + kw.length();
+
+              // Widen to the whole identifier: A-Z, 0-9 and _ on both sides.
+              int s0 = p;
+              while (s0 > 0) {
+                char ch = text.charAt(s0 - 1);
+                if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) {
+                  s0--;
+                } else {
+                  break;
+                }
+              }
+              int e0 = from;
+              while (e0 < tl) {
+                char ch = text.charAt(e0);
+                if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) {
+                  e0++;
+                } else {
+                  break;
+                }
+              }
+              // Skip a keyword inside a lowercase or mixed-case word.
+              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) {
+                continue;
+              }
+              from = e0;
+
+              int we = e0 + 16;
+              if (we > tl) {
+                we = tl;
+              }
+              m = /^(?:\\?['"])? ?[=:] ?/.matcher(text.substring(e0, we));
+              if (m.find()) {
+                contextHit(f, seen, stop, 'env_secret', readValue(text, e0 + m.end(), '\'",}'), 4);
+              }
+            }
+          }
+        } catch (Exception e) {
+          errs.add('env_secret');
+        }
+
+        // 3a2. Inline NAME=value where NAME ends in PW, PASS or PWD (RPW='x' ./script,
+        // export DB_PASS=x). Only with =, and never the shell's own PWD and OLDPWD.
+        try {
+          int tl = text.length();
+          for (def kwd : params.env_short) {
+            String kw = (String) kwd;
+            int from = 0;
+            while (true) {
+              int p = text.indexOf(kw + '=', from);
+              if (p < 0) {
+                break;
+              }
+              from = p + kw.length();
+              int s0 = p;
+              while (s0 > 0) {
+                char ch = text.charAt(s0 - 1);
+                if ((ch >= (char) 65 && ch <= (char) 90) || (ch >= (char) 48 && ch <= (char) 57) || ch == (char) 95) {
+                  s0--;
+                } else {
+                  break;
+                }
+              }
+              // Skip a keyword inside a lowercase or mixed-case word.
+              if (s0 > 0 && Character.isLetterOrDigit(text.charAt(s0 - 1))) {
+                continue;
+              }
+              String name = text.substring(s0, from);
+              if (name == 'PWD' || name == 'OLDPWD') {
+                continue;
+              }
+              // COMPASS, BYPASS: PASS must be the whole name or follow an underscore.
+              if (kw == 'PASS' && p > s0 && text.charAt(p - 1) != (char) 95) {
+                continue;
+              }
+              contextHit(f, seen, stop, 'env_secret', readValue(text, from + 1, '\'",;}|&)'), 4);
+            }
+          }
+        } catch (Exception e) {
+          errs.add('env_short');
+        }
+
+        // 3b. Basic-auth strings being encoded, echo 'secret' | sudo -S, and curl config
+        // "user = name:pass".
+        try {
+          m = /b64encode\( ?b?['"][^\s:'"]{1,64}:([^\s'"]{4,})['"]/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'basic_auth_cli', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('b64_basic_auth');
+        }
+        try {
+          m = /echo (?:-n )?['"]?[^\s:'"|]{1,64}:([^\s'"|]{4,})['"]? ?\| ?base64/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'basic_auth_cli', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('echo_basic_auth');
+        }
+        try {
+          m = /echo ['"]?([^\s'"|]{4,})['"]? ?\| ?sudo -S/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'sudo_password', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('sudo_password');
+        }
+        try {
+          m = /echo (?:'([^']{4,})'|"([^"]{4,})") ?\| ?sudo -S/.matcher(text);
+          while (m.find()) {
+            String quoted = m.group(1) != null ? m.group(1) : m.group(2);
+            if (plausible(quoted, stop, false)) {
+              hitExact(f, seen, 'sudo_password', quoted);
+            }
+          }
+        } catch (Exception e) {
+          errs.add('sudo_password_quoted');
+        }
+        try {
+          m = /(?<![A-Za-z0-9_])user ?= ?['"]?[^\s:'"]{1,64}:([^\s'"]{4,})/.matcher(text);
+          while (m.find()) {
+            if (plausible(m.group(1), stop, false)) {
+              hit(f, seen, 'basic_auth_cli', m.group(1));
+            }
+          }
+        } catch (Exception e) {
+          errs.add('curl_config');
+        }
+
+        // 3c. CLI credentials: -u user:pass, -u user -p pass, --user/--username ... --password ...
+        // The flag must start a word. The regexes find where the password starts, in a
+        // 200-character window from the flag; the password is then read to its end.
+        try {
+          int tl = text.length();
+          for (def kwd : params.cli_flags) {
+            String kw = (String) kwd;
+            int from = 0;
+            while (true) {
+              int p = text.indexOf(kw, from);
+              if (p < 0) {
+                break;
+              }
+              from = p + kw.length();
+              if (p > 0) {
+                char pc0 = text.charAt(p - 1);
+                if (!(Character.isWhitespace(pc0) || pc0 == (char) 39 || pc0 == (char) 34)) {
+                  continue;
+                }
+              }
+              int we = p + 200;
+              if (we > tl) {
+                we = tl;
+              }
+              String w = text.substring(p, we);
+              m = /^(?:-u|--user|--username)[ =](['"]?)[^\s:'"]{1,64}:/.matcher(w);
+              if (m.find()) {
+                int vs = p + m.end();
+                int ve = -1;
+                if (!m.group(1).isEmpty()) {
+                  // -u "name:pass word": the password runs to the closing quote.
+                  ve = text.indexOf(m.group(1), vs);
+                }
+                if (ve < 0) {
+                  ve = valueEnd(text, vs, '\'"@');
+                }
+                String pw = text.substring(vs, ve);
+                if (pw.length() >= 3 && plausible(pw, stop, false)) {
+                  hit(f, seen, 'basic_auth_cli', pw);
+                }
+              }
+              m = /^(?:-u|--user|--username)[ =]['"]?[^\s'"]{1,64}['"]? (?:-p ?|--password[ =])/.matcher(w);
+              if (m.find()) {
+                contextHit(f, seen, stop, 'cli_password', readValue(text, p + m.end(), '\'"'), 4);
+              }
+            }
+          }
+        } catch (Exception e) {
+          errs.add('cli_credentials');
+        }
+
+        // 3d. Plain language: "password is X", "api key: X", "secret key X1!". The keyword
+        // must start a word; the regex finds the value in a 96-character window after it,
+        // the value is read to its end, and it must pass the strong plausibility check.
+        try {
+          String lower = text.toLowerCase();
+          int tl = text.length();
+          for (def kwd : params.pw_keywords) {
+            String kw = (String) kwd;
+            int kl = kw.length();
+            int from = 0;
+            while (true) {
+              int p = lower.indexOf(kw, from);
+              if (p < 0) {
+                break;
+              }
+              from = p + kl;
+              if (p > 0 && Character.isLetterOrDigit(lower.charAt(p - 1))) {
+                continue;
+              }
+              int we = p + kl + 96;
+              if (we > tl) {
+                we = tl;
+              }
+              String win = text.substring(p + kl, we);
+              m = /^s?(?![A-Za-z0-9_])(?: (?:is|was)(?![A-Za-z0-9])| ?[=:]| (?=\S*[0-9!@#$%^&*]))(?: also(?![A-Za-z0-9]))? ?[:=]? {0,3}['"]?([^\s'",;]{4,})/.matcher(win);
+              boolean found = false;
+              if (m.find()) {
+                int vs = p + kl + m.start(1);
+                String pw = text.substring(vs, valueEnd(text, vs, '\'",;'));
+                if (plausible(pw, stop, true)) {
+                  hit(f, seen, 'password', pw);
+                  found = true;
+                }
+              }
+              if (!found) {
+                // "the password for X and sudo is <value>": words between the keyword and
+                // is/was/are, in the same sentence only.
+                String lw = win.toLowerCase();
+                int best = -1;
+                int bl = 0;
+                for (def vb : params.pw_verbs) {
+                  String v = (String) vb;
+                  int q = lw.indexOf(v);
+                  if (q >= 0 && (best < 0 || q < best)) {
+                    best = q;
+                    bl = v.length();
+                  }
+                }
+                if (best > 0) {
+                  String pre = win.substring(0, best);
+                  if (pre.indexOf('.') < 0 && pre.indexOf(Character.toString((char) 10)) < 0 && pre.indexOf('?') < 0
+                      && pre.indexOf('=') < 0 && pre.indexOf(':') < 0) {
+                    m = /^ {0,2}['"`]?([^\s'"`,;]{6,})/.matcher(win.substring(best + bl));
+                    if (m.find()) {
+                      int vs = p + kl + best + bl + m.start(1);
+                      String cand = text.substring(vs, valueEnd(text, vs, '\'"`,;'));
+                      if (mixed(cand) && cand.indexOf('://') < 0 && cand.indexOf('/') < 0 && plausible(cand, stop, true)) {
+                        hit(f, seen, 'password', cand);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } catch (Exception e) {
+          errs.add('password');
+        }
+
+        // 3e. scheme://user:pass@host, parsed without a regex.
+        try {
+          int from = 0;
+          while (true) {
+            int p = text.indexOf('://', from);
+            if (p < 0) {
+              break;
+            }
+            // The authority ends at whitespace, / ' or ".
+            int end = p + 3;
+            while (end < text.length()) {
+              char ch = text.charAt(end);
+              if (Character.isWhitespace(ch) || ch == (char) 47 || ch == (char) 39 || ch == (char) 34) {
+                break;
+              }
+              end++;
+            }
+            String auth = text.substring(p + 3, end);
+            int at = auth.lastIndexOf('@');
+            if (at > 0) {
+              int col = auth.indexOf(':');
+              if (col > 0 && col < at) {
+                String pw = auth.substring(col + 1, at);
+                if (pw.length() >= 3 && plausible(pw, stop, false)) {
+                  hit(f, seen, 'url_credentials', pw);
+                }
+              }
+            }
+            from = end;
+          }
+        } catch (Exception e) {
+          errs.add('url_credentials');
+        }
+      }
+
+      // walkScan() scans every string in a value, every map key, and every map entry whose
+      // key names a credential. Nesting is capped at 25 levels.
+      void walkScan(def o, List f, List seen, List errs, def params, int depth) {
+        if (o == null || depth > 25) {
+          return;
+        }
+        if (o instanceof String) {
+          scan((String) o, f, seen, errs, params);
+        } else if (o instanceof Map) {
+          for (def e : ((Map) o).entrySet()) {
+            walkScan(e.getValue(), f, seen, errs, params, depth + 1);
+            keyHit(f, seen, e.getKey(), e.getValue(), params);
+            if (e.getKey() instanceof String) {
+              scan((String) e.getKey(), f, seen, errs, params);
+            }
+          }
+        } else if (o instanceof List) {
+          for (def v : (List) o) {
+            walkScan(v, f, seen, errs, params, depth + 1);
+          }
+        }
+      }
+
+      // replaceIn() replaces every found value in one string with its [REDACTED:<type>] tag.
+      String replaceIn(String s, List vals, List tags) {
+        for (int i = 0; i < vals.size(); i++) {
+          String v = (String) vals.get(i);
+          if (s.indexOf(v) >= 0) {
+            s = s.replace(v, (String) tags.get(i));
+          }
+        }
+        return s;
+      }
+
+      // walkReplace() replaces every found value with its [REDACTED:<type>] tag, in place,
+      // in map keys as well as in values. Two keys that become the same after redaction
+      // are kept apart with a #2, #3, ... suffix.
+      // Anything nested deeper than walkScan() reads was never scanned, so it is replaced
+      // with [TRUNCATED:depth] rather than kept.
+      def walkReplace(def o, List vals, List tags, int depth) {
+        if (o == null) {
+          return o;
+        }
+        if (depth > 25) {
+          return '[TRUNCATED:depth]';
+        }
+        if (o instanceof String) {
+          return replaceIn((String) o, vals, tags);
+        }
+        if (o instanceof Map) {
+          Map mp = (Map) o;
+          for (def k : new ArrayList(mp.keySet())) {
+            def v = walkReplace(mp.get(k), vals, tags, depth + 1);
+            if (!(k instanceof String)) {
+              mp.put(k, v);
+              continue;
+            }
+            String nk = replaceIn((String) k, vals, tags);
+            if (nk != k) {
+              mp.remove(k);
+              String base = nk;
+              int dup = 2;
+              while (mp.containsKey(nk)) {
+                nk = base + '#' + dup;
+                dup++;
+              }
+            }
+            mp.put(nk, v);
+          }
+          return mp;
+        }
+        if (o instanceof List) {
+          List l = (List) o;
+          for (int i = 0; i < l.size(); i++) {
+            l.set(i, walkReplace(l.get(i), vals, tags, depth + 1));
+          }
+          return l;
+        }
+        return o;
+      }
+
+      // replacements() returns [values, tags]: every found value and its JSON-escaped forms,
+      // each with its [REDACTED:<type>] tag, longest first so that a value that contains
+      // another is replaced whole. A value found in parsed content is written escaped in the
+      // raw line, once or twice.
+      List replacements(List f, List seen) {
+        List rv = new ArrayList();
+        List rt = new ArrayList();
+        for (int i = 0; i < seen.size(); i++) {
+          String v = (String) seen.get(i);
+          String tag = '[REDACTED:' + f.get(i).type + ']';
+          String e1 = jsonEscape(v);
+          String e2 = jsonEscape(e1);
+          rv.add(v);
+          rt.add(tag);
+          if (e1 != v) {
+            rv.add(e1);
+            rt.add(tag);
+          }
+          if (e2 != e1) {
+            rv.add(e2);
+            rt.add(tag);
+          }
+        }
+        List order = new ArrayList();
+        for (int i = 0; i < rv.size(); i++) {
+          order.add(i);
+        }
+        order.sort((a, b) -> ((String) rv.get(b)).length() - ((String) rv.get(a)).length());
+        List vals = new ArrayList();
+        List tags = new ArrayList();
+        for (def i : order) {
+          vals.add(rv.get(i));
+          tags.add(rt.get(i));
+        }
+        return [vals, tags];
+      }
+
+      // findings() returns the findings without the variants, which are other written forms
+      // of values that are already counted.
+      List findings(List f) {
+        List found = new ArrayList();
+        for (def x : f) {
+          if (x.variant != true) {
+            found.add(x);
+          }
+        }
+        return found;
+      }
+
+      // ---- main: scan every free-text location of a chat record, then redact every occurrence everywhere ----
+      def g = ctx.gemini_cli;
+      if (g == null) {
+        return;
+      }
+      List f = new ArrayList();
+      List seen = new ArrayList();
+      List errs = new ArrayList();
+      walkScan(ctx.message, f, seen, errs, params, 0);
+      walkScan(g.content, f, seen, errs, params, 0);
+      walkScan(g.toolCalls, f, seen, errs, params, 0);
+      walkScan(g.thoughts, f, seen, errs, params, 0);
+
+      // Replace even when nothing was found, so that anything nested too deep to scan is
+      // always cut.
+      List rp = replacements(f, seen);
+      List vals = (List) rp.get(0);
+      List tags = (List) rp.get(1);
+      if (ctx.message != null) {
+        ctx.message = walkReplace(ctx.message, vals, tags, 0);
+      }
+      if (g.content != null) {
+        g.content = walkReplace(g.content, vals, tags, 0);
+      }
+      if (g.toolCalls != null) {
+        g.toolCalls = walkReplace(g.toolCalls, vals, tags, 0);
+      }
+      if (g.thoughts != null) {
+        g.thoughts = walkReplace(g.thoughts, vals, tags, 0);
+      }
+
+      List found = findings(f);
+      if (found.isEmpty() && errs.isEmpty()) {
+        return;
+      }
+      Map sec = new HashMap();
+      if (!errs.isEmpty()) {
+        List el = new ArrayList();
+        for (def e : errs) {
+          el.add('pattern ' + e + ' could not be evaluated');
+        }
+        sec.put('errors', el);
+      }
+      if (!found.isEmpty()) {
+        List types = new ArrayList();
+        for (def x : found) {
+          if (!types.contains(x.type)) {
+            types.add(x.type);
+          }
+        }
+        sec.put('count', found.size());
+        sec.put('types', types);
+        sec.put('findings', found);
+        sec.put('redacted', true);
+      }
+      g.secrets = sec;
+    lang: painless
+    params:
+      cli_flags:
+      - -u
+      - --user
+      stop:
+      - required
+      - wrong
+      - incorrect
+      - correct
+      - the
+      - same
+      - set
+      - empty
+      - missing
+      - not
+      - 'null'
+      - none
+      - changed
+      - expired
+      - invalid
+      - redacted
+      - hidden
+      - unknown
+      - here
+      - below
+      - above
+      - there
+      - stored
+      - saved
+      - configured
+      - needed
+      - optional
+      - default
+      - blank
+      - your
+      - mine
+      - yours
+      - different
+      - reset
+      - sent
+      - updated
+      - protected
+      - encrypted
+      - hashed
+      - masked
+      - provided
+      - too
+      - still
+      - from
+      - in
+      - 'on'
+      - at
+      - for
+      - with
+      - and
+      - or
+      - a
+      - an
+      - is
+      - be
+      - changeme_please
+      - password
+      - secret
+      - token
+      - example
+      - 'true'
+      - 'false'
+      - sha256
+      - sha512
+      - sha1
+      - md5
+      - base64
+      - utf8
+      - utf-8
+      - oauth2
+      - argon2
+      - pbkdf2
+      - bcrypt
+      - pass
+      - passed
+      - fail
+      - failed
+      secret_keys:
+      - token
+      - secret
+      - password
+      - passwd
+      - pwd
+      - passphrase
+      - apikey
+      - apitoken
+      - accesstoken
+      - authtoken
+      - refreshtoken
+      - idtoken
+      - sessiontoken
+      - bearertoken
+      - clientsecret
+      - secretkey
+      - privatekey
+      - secretaccesskey
+      - authorization
+      secret_key_suffixes:
+      - password
+      - passwd
+      - passphrase
+      - secret
+      - apikey
+      - apitoken
+      - accesstoken
+      - authtoken
+      - refreshtoken
+      - sessiontoken
+      - privatekey
+      - secretkey
+      env_keywords:
+      - PASSWORD
+      - PASSWD
+      - SECRET
+      - TOKEN
+      - API_KEY
+      - APIKEY
+      pw_keywords:
+      - password
+      - passwd
+      - passphrase
+      - api key
+      - api_key
+      - api-key
+      - apikey
+      - access token
+      - access_token
+      - auth token
+      - auth_token
+      - secret key
+      - secret_key
+      - client secret
+      - client_secret
+      env_short:
+      - PW
+      - PASS
+      - PWD
+      pw_verbs:
+      - ' is '
+      - ' was '
+      - ' are '
+    if: ctx.gemini_cli != null
+- set:
+    tag: set_redaction_ok
+    description: Marker for the pipeline on_failure handler - the text has been scanned (or dropped) for secrets
+    field: _redaction_ok
+    value: true
+- script:
+    description: toolCalls args -> tool_input.* (moved to ai_assistant.tool_input by shared-fields; command chunked for logsdb ignore_above)
+    tag: extract-tool-input
+    lang: painless
+    if: ctx.gemini_cli?.toolCalls instanceof List
+    source: |
+      // Copy tool-call arguments (already redacted) into mapped, searchable fields under gemini_cli.tool_input.
+      // Long commands are chunked (8000 chars, 256 overlap) because logsdb wildcard/keyword fields stop indexing at 8191.
+      void addChunks(List out, String s) {
+        if (s.length() <= 8000) { out.add(s); return; }
+        int start = 0;
+        while (start < s.length()) {
+          int end = start + 8000; if (end > s.length()) { end = s.length(); }
+          out.add(s.substring(start, end));
+          if (end == s.length()) { break; }
+          start = end - 256;
+        }
+      }
+      void addOnce(List out, def v) { if (v instanceof String && !out.contains(v)) { out.add(v); } }
+      def g = ctx.gemini_cli;
+      List cmds = new ArrayList(); List files = new ArrayList(); List urls = new ArrayList(); List descs = new ArrayList(); List queries = new ArrayList();
+      for (def t : g.toolCalls) {
+        if (!(t instanceof Map) || !(t.args instanceof Map)) { continue; }
+        def a = t.args;
+        if (a.command instanceof String) { addChunks(cmds, a.command); }
+        addOnce(files, a.file_path); addOnce(files, a.absolute_path); addOnce(files, a.path); addOnce(files, a.dir_path);
+        if (a.paths instanceof List) { for (def p : a.paths) { addOnce(files, p); } }
+        addOnce(urls, a.url);
+        if (t.name == 'web_fetch' && a.prompt instanceof String) {   // web_fetch takes URLs inside its prompt
+          def um = /https?:\/\/[^\s"'<>()\[\]]+/.matcher((String) a.prompt);
+          while (um.find()) {
+            String u = um.group();
+            while (u.length() > 0 && ".,;:!?".indexOf(u.substring(u.length() - 1)) >= 0) { u = u.substring(0, u.length() - 1); }
+            addOnce(urls, u);
+          }
+        }
+        if (a.urls instanceof List) { for (def u : a.urls) { addOnce(urls, u); } }
+        if (a.description instanceof String) { descs.add(a.description); }
+        addOnce(queries, a.query); addOnce(queries, a.pattern);
+      }
+      Map ti = new HashMap();
+      if (!cmds.isEmpty()) { ti.put('command', cmds); }
+      if (!files.isEmpty()) { ti.put('file_path', files); }
+      if (!urls.isEmpty()) { ti.put('url', urls); }
+      if (!descs.isEmpty()) { ti.put('description', descs); }
+      if (!queries.isEmpty()) { ti.put('query', queries); }
+      if (!ti.isEmpty()) { g.tool_input = ti; } else if (g.tool_input != null) { g.remove('tool_input'); }
+- script:
+    tag: shared-fields
+    lang: painless
+    description: 'Shared ai_assistant.* fields (product, project, human_prompt, tool_input, secrets, billable token counts): the same names in every transcript data stream, so dashboards and rules work across assistants'
+    if: ctx.gemini_cli != null
+    source: |
+      def g = ctx.gemini_cli;
+      Map a = ctx.ai_assistant instanceof Map ? (Map) ctx.ai_assistant : new HashMap();
+      a.product = 'gemini_cli';
+      // fields derived by this pipeline move out of the raw chat record
+      if (g.containsKey('human_prompt')) { a.human_prompt = g.remove('human_prompt'); }
+      if (g.containsKey('tool_input')) { a.tool_input = g.remove('tool_input'); }
+      if (g.containsKey('secrets')) { a.secrets = g.remove('secrets'); }
+      if (g.containsKey('project')) { a.project = g.remove('project'); }
+      g.remove('tool_names');   // same values as gen_ai.tool.name
+      // billable token counts, one field per price. Gemini's prompt count includes cached tokens and its
+      // output count excludes thinking; thinking is billed at the output price.
+      def tk = g.tokens;
+      if (tk instanceof Map && tk.input instanceof Number) {
+        long inp = ((Number) tk.input).longValue();
+        long ca = tk.cached instanceof Number ? ((Number) tk.cached).longValue() : 0L;
+        Map t = new HashMap();
+        t.input_tokens = inp > ca ? inp - ca : 0L;
+        t.cache_read_tokens = ca;
+        t.output_tokens = tk.output instanceof Number ? ((Number) tk.output).longValue() : 0L;
+        t.thinking_tokens = tk.thoughts instanceof Number ? ((Number) tk.thoughts).longValue() : 0L;
+        a.usage = t;
+      }
+      ctx.ai_assistant = a;
+- pipeline:
+    tag: inference
+    name: '{{ IngestPipeline "inference" }}'
+    description: 'Optional ML inference (integration setting ''Enable ML inference''): embedding + prompt classification'
+    if: ctx.tags != null && (ctx.tags.contains('ai_assistant_embed') || ctx.tags.contains('ai_assistant_classify'))
+    ignore_failure: true
+- script:
+    tag: drop-inference-tags
+    lang: painless
+    description: Remove the internal inference switch tags (set by the integration's ML inference settings)
+    if: ctx.tags instanceof List
+    source: ctx.tags.removeIf(t -> t == 'ai_assistant_embed' || t == 'ai_assistant_classify' || t == 'ai_assistant_gpu'); if (ctx.tags.isEmpty()) { ctx.remove('tags'); }
+- remove:
+    tag: remove_temp_fields_end
+    description: Temporary fields (the inference sub-pipelines remove theirs, unless they failed)
+    field:
+    - _redaction_ok
+    - _embed_input
+    - _classify_input
+    - _ml
+    - _gpu
+    - _gpu_failed
+    ignore_missing: true
+on_failure:
+- script:
+    tag: fail_closed_on_failure
+    lang: painless
+    if: ctx._redaction_ok != true
+    description: 'Fail closed: if the pipeline failed before secret redaction, drop the unscanned text'
+    source: |
+      // Fail closed: text that was not scanned for secrets is not stored.
+      if (ctx.message != null) { ctx.message = '[REDACTED:redaction_failed]'; }
+      def g = ctx.gemini_cli;
+      if (g != null) { g.remove('content'); g.remove('toolCalls'); g.remove('thoughts'); g.remove('tool_input'); }
+      if (ctx.tags instanceof List) { ctx.tags.removeIf(t -> t == 'ai_assistant_embed' || t == 'ai_assistant_classify' || t == 'ai_assistant_gpu'); } else { ctx.tags = new ArrayList(); }
+      if (!ctx.tags.contains('secret_redaction_failed')) { ctx.tags.add('secret_redaction_failed'); }
+- script:
+    tag: shared-fields-on-failure
+    lang: painless
+    ignore_failure: true
+    description: 'Shared ai_assistant.* fields (product, project, human_prompt, tool_input, secrets, billable token counts): the same names in every transcript data stream, so dashboards and rules work across assistants'
+    if: ctx.gemini_cli != null && ctx.ai_assistant?.product == null
+    source: |
+      def g = ctx.gemini_cli;
+      Map a = ctx.ai_assistant instanceof Map ? (Map) ctx.ai_assistant : new HashMap();
+      a.product = 'gemini_cli';
+      // fields derived by this pipeline move out of the raw chat record
+      if (g.containsKey('human_prompt')) { a.human_prompt = g.remove('human_prompt'); }
+      if (g.containsKey('tool_input')) { a.tool_input = g.remove('tool_input'); }
+      if (g.containsKey('secrets')) { a.secrets = g.remove('secrets'); }
+      if (g.containsKey('project')) { a.project = g.remove('project'); }
+      g.remove('tool_names');   // same values as gen_ai.tool.name
+      // billable token counts, one field per price. Gemini's prompt count includes cached tokens and its
+      // output count excludes thinking; thinking is billed at the output price.
+      def tk = g.tokens;
+      if (tk instanceof Map && tk.input instanceof Number) {
+        long inp = ((Number) tk.input).longValue();
+        long ca = tk.cached instanceof Number ? ((Number) tk.cached).longValue() : 0L;
+        Map t = new HashMap();
+        t.input_tokens = inp > ca ? inp - ca : 0L;
+        t.cache_read_tokens = ca;
+        t.output_tokens = tk.output instanceof Number ? ((Number) tk.output).longValue() : 0L;
+        t.thinking_tokens = tk.thoughts instanceof Number ? ((Number) tk.thoughts).longValue() : 0L;
+        a.usage = t;
+      }
+      ctx.ai_assistant = a;
+- append:
+    tag: append_error_message_on_failure
+    field: error.message
+    value: Processor '{{{ _ingest.on_failure_processor_type }}}' {{{#_ingest.on_failure_processor_tag}}}with tag '{{{ _ingest.on_failure_processor_tag }}}' {{{/_ingest.on_failure_processor_tag}}}in pipeline '{{{ _ingest.pipeline }}}' failed with message '{{{ _ingest.on_failure_message }}}'
+- set:
+    tag: set_event_kind_pipeline_error
+    field: event.kind
+    value: pipeline_error
+- append:
+    tag: append_tags_preserve_original_event_on_failure
+    field: tags
+    value: preserve_original_event
+    allow_duplicates: false
+- remove:
+    field:
+    - _tmp
+    - gemini_cli._version
+    - _redaction_ok
+    - _embed_input
+    - _classify_input
+    - _ml
+    - _gpu
+    - _gpu_failed
+    ignore_missing: true
+    tag: remove_temp_fields_on_failure

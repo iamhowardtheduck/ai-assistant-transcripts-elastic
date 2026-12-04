@@ -133,7 +133,7 @@
   },
   {
     "id": "ml-inference-pipeline-failures",
-    "name": "ML Inference - Claude ingest pipeline failures increasing",
+    "name": "ML Inference - Transcript ingest pipeline failures increasing",
     "rule_type_id": ".es-query",
     "consumer": "alerts",
     "schedule": {
@@ -199,7 +199,7 @@
   },
   {
     "id": "ml-inference-prompt-slow",
-    "name": "ML Inference - Claude prompt inference slow (p95 > 60 s)",
+    "name": "ML Inference - Prompt inference slow (p95 > 60 s)",
     "rule_type_id": ".es-query",
     "consumer": "alerts",
     "schedule": {
@@ -213,7 +213,7 @@
     "params": {
       "searchType": "esqlQuery",
       "esqlQuery": {
-        "esql": "FROM logs-claude_code.transcript-* | WHERE claude_code.inference.total_ms IS NOT NULL | STATS p95_s = PERCENTILE(claude_code.inference.total_ms, 95) / 1000.0, p50_s = PERCENTILE(claude_code.inference.total_ms, 50) / 1000.0, prompts = COUNT(*) | WHERE prompts >= 3 AND p95_s > 60 | EVAL p95_s = TO_STRING(ROUND(p95_s, 1)), p50_s = TO_STRING(ROUND(p50_s, 1)), prompts = TO_STRING(prompts)"
+        "esql": "FROM logs-claude_code.transcript-*, logs-gemini_cli.transcript-* | WHERE ai_assistant.inference.total_ms IS NOT NULL | STATS p95_s = PERCENTILE(ai_assistant.inference.total_ms, 95) / 1000.0, p50_s = PERCENTILE(ai_assistant.inference.total_ms, 50) / 1000.0, prompts = COUNT(*) | WHERE prompts >= 3 AND p95_s > 60 | EVAL p95_s = TO_STRING(ROUND(p95_s, 1)), p50_s = TO_STRING(ROUND(p50_s, 1)), prompts = TO_STRING(prompts)"
       },
       "timeField": "@timestamp",
       "timeWindowSize": 15,
@@ -232,7 +232,7 @@
   },
   {
     "id": "ml-inference-prompt-lag",
-    "name": "ML Inference - Claude prompts indexed late (p95 lag > 15 min)",
+    "name": "ML Inference - Prompts indexed late (p95 lag > 15 min)",
     "rule_type_id": ".es-query",
     "consumer": "alerts",
     "schedule": {
@@ -246,7 +246,7 @@
     "params": {
       "searchType": "esqlQuery",
       "esqlQuery": {
-        "esql": "FROM logs-claude_code.transcript-* | WHERE claude_code.inference.total_ms IS NOT NULL | EVAL lag_s = DATE_DIFF(\"seconds\", @timestamp, event.ingested) | STATS p95_lag_s = PERCENTILE(lag_s, 95), prompts = COUNT(*) | WHERE prompts >= 2 AND p95_lag_s > 900 | EVAL p95_lag_s = TO_STRING(p95_lag_s), prompts = TO_STRING(prompts)"
+        "esql": "FROM logs-claude_code.transcript-*, logs-gemini_cli.transcript-* | WHERE ai_assistant.inference.total_ms IS NOT NULL | EVAL lag_s = DATE_DIFF(\"seconds\", @timestamp, event.ingested) | STATS p95_lag_s = PERCENTILE(lag_s, 95), prompts = COUNT(*) | WHERE prompts >= 2 AND p95_lag_s > 900 | EVAL p95_lag_s = TO_STRING(p95_lag_s), prompts = TO_STRING(prompts)"
       },
       "timeField": "@timestamp",
       "timeWindowSize": 30,
@@ -265,7 +265,7 @@
   },
   {
     "id": "ml-inference-prompt-errors",
-    "name": "ML Inference - Claude prompt inference errors",
+    "name": "ML Inference - Prompt inference errors",
     "rule_type_id": ".es-query",
     "consumer": "alerts",
     "schedule": {
@@ -279,7 +279,7 @@
     "params": {
       "searchType": "esqlQuery",
       "esqlQuery": {
-        "esql": "FROM logs-claude_code.transcript-* | WHERE claude_code.human_prompt == true AND (claude_code.prompt_classification.errors IS NOT NULL OR claude_code.prompt_embedding_error IS NOT NULL) | EVAL error = SUBSTRING(MV_CONCAT(COALESCE(claude_code.prompt_classification.errors, claude_code.prompt_embedding_error), \"; \"), 0, 500) | STATS prompts = COUNT(*) BY error | EVAL prompts = TO_STRING(prompts)"
+        "esql": "FROM logs-claude_code.transcript-*, logs-gemini_cli.transcript-* | WHERE ai_assistant.human_prompt == true AND (ai_assistant.prompt_classification.errors IS NOT NULL OR ai_assistant.prompt_embedding_error IS NOT NULL) | EVAL error = SUBSTRING(MV_CONCAT(COALESCE(ai_assistant.prompt_classification.errors, ai_assistant.prompt_embedding_error), \"; \"), 0, 500) | STATS prompts = COUNT(*) BY error | EVAL prompts = TO_STRING(prompts)"
       },
       "timeField": "@timestamp",
       "timeWindowSize": 15,

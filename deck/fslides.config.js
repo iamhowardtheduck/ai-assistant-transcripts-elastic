@@ -1,7 +1,7 @@
 module.exports = {
   style: 'elastic-web',
-  name: 'claude-code-transcripts',
-  title: 'Claude Code and Gemini CLI Transcripts for Elastic',
+  name: 'ai-assistant-transcripts',
+  title: 'AI Assistant Transcripts for Elastic',
   port: 30000,
   slidesDir: 'slides',
 
@@ -16,6 +16,7 @@ module.exports = {
     '08-inference.html',
     '09-dashboards.html',
     '10-detections.html',
+    '10b-remediator.html',
     '11-why.html',
     '12-solves.html',
     '13-start.html',
@@ -32,6 +33,7 @@ module.exports = {
     'ML Inference',
     'Dashboards',
     'Detection Rules',
+    'ML Job Remediator',
     "Why It's Awesome",
     'What It Solves',
     'Get Started',

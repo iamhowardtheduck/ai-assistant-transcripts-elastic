@@ -1,0 +1,16 @@
+{
+  "id": "ml_manage_inference_deployment",
+  "type": "workflow",
+  "tags": [
+    "ml",
+    "inference",
+    "remediation"
+  ],
+  "description": "Change a trained-model deployment: action 'update' (number_of_allocations, or adaptive_allocations min/max), 'start' (a stopped model) or 'stop'. Verifies afterwards and logs to ml-remediation-log. REQUIRES USER APPROVAL. Never deletes models.",
+  "configuration": {
+    "workflow_id": "@@workflow:ML Inference - Manage Deployment@@"
+  },
+  "confirmation": {
+    "askUser": "always"
+  }
+}

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Claude Code and Gemini CLI Transcripts: Shared and different</title>
+<title>AI Assistant Transcripts: Shared and different</title>
 <link rel="stylesheet" href="style/eweb.css">
 <style>
 .win{background:#fff;border:1px solid var(--ink);box-shadow:8px 8px 0 var(--blue)}
@@ -27,14 +27,14 @@ tbody tr{animation:ew-in .45s cubic-bezier(.2,.7,.2,1) both}
 .mono{font-size:12px}
 </style>
 </head>
-<body data-foot="Claude Code + Gemini CLI Transcripts · Shared and different">
+<body data-foot="AI Assistant Transcripts · Shared and different">
 <div class="z">
-  <div class="eyebrow in1">Two integrations · <b>one approach</b></div>
+  <div class="eyebrow in1">One integration · <b>two assistants</b></div>
   <h1 class="in2">Shared where it matters. <span class="b">Different where the files are.</span></h1>
   <div class="rows">
-    <div class="row in3"><div class="tag">Shared · schema</div><p class="cap">ECS plus <span class="mono">gen_ai.*</span>, the same 8 <span class="mono">event.action</span> values and <span class="mono">user.name</span>. One ES|QL query covers both agents.</p></div>
+    <div class="row in3"><div class="tag">Shared · schema</div><p class="cap">ECS plus <span class="mono">gen_ai.*</span>, the same 8 <span class="mono">event.action</span> values and the shared <span class="mono">ai_assistant.*</span> fields. One ES|QL query covers both agents.</p></div>
     <div class="row in4"><div class="tag">Shared · redaction</div><p class="cap">The same secret scanner, generated from one source, failing closed in both.</p></div>
-    <div class="row in5"><div class="tag">Shared · ML inference</div><p class="cap">The same deployed models, thresholds and threat phrases serve both integrations.</p></div>
+    <div class="row in5"><div class="tag">Shared · ML inference</div><p class="cap">The same models, thresholds and threat phrases serve both, on ML nodes or an optional GPU service.</p></div>
   </div>
 </div>
 <div class="win in3"><div class="bar"><i></i><i></i><i></i><span>What differs</span></div>
@@ -42,13 +42,13 @@ tbody tr{animation:ew-in .45s cubic-bezier(.2,.7,.2,1) both}
 <thead><tr><th></th><th><span class="sw" style="background:var(--orange)"></span>Claude Code</th><th><span class="sw" style="background:var(--blue)"></span>Gemini CLI</th></tr></thead>
 <tbody>
 <tr style="animation-delay:.55s"><td>Source</td><td><span class="mono">~/.claude/projects</span> + Desktop logs</td><td><span class="mono">~/.gemini/tmp/*/chats</span> + subagent chats</td></tr>
-<tr style="animation-delay:.63s"><td>Data streams</td><td>3</td><td>1</td></tr>
+<tr style="animation-delay:.63s"><td>Data streams</td><td>Transcripts + Desktop logs</td><td>Transcripts</td></tr>
 <tr style="animation-delay:.71s"><td>Tool call</td><td>2 lines</td><td>3 records</td></tr>
 <tr style="animation-delay:.79s"><td>Tokens</td><td>Dedupe on <span class="mono">gen_ai.response.id</span></td><td>Summed directly</td></tr>
 <tr style="animation-delay:.87s"><td>Document _id</td><td><span class="mono">event.id</span></td><td>Hash of host, file, message ID, version</td></tr>
-<tr style="animation-delay:.95s"><td>Spend lookup</td><td><span class="mono">claude-model-pricing</span></td><td><span class="mono">gemini-model-pricing</span></td></tr>
-<tr style="animation-delay:1.03s"><td>Dashboards</td><td>3</td><td>2</td></tr>
-<tr style="animation-delay:1.11s"><td>Rules</td><td>10</td><td>8 (no auto-mode)</td></tr>
+<tr style="animation-delay:.95s"><td>Vendor fields</td><td><span class="mono">claude_code.*</span></td><td><span class="mono">gemini_cli.*</span></td></tr>
+<tr style="animation-delay:1.03s"><td>Dashboards</td><td colspan="2">4, shared. Filter on <span class="mono">ai_assistant.product</span></td></tr>
+<tr style="animation-delay:1.11s"><td>Rules</td><td>10</td><td>8 of the 10 (no auto-mode)</td></tr>
 </tbody>
 </table>
 </div>

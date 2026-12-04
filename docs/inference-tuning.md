@@ -28,17 +28,17 @@ extras/setup.sh models-status     # state, allocations, avg ms per request, pend
 ```
 ```esql
 // prompts per hour: how much capacity you need
-FROM logs-claude_code.transcript-* | WHERE claude_code.human_prompt == true
+FROM logs-claude_code.transcript-*, logs-gemini_cli.transcript-* | WHERE ai_assistant.human_prompt == true
 | STATS prompts = COUNT(*) BY hour = BUCKET(@timestamp, 1 hour)
 | STATS peak_per_hour = MAX(prompts), avg_per_active_hour = ROUND(AVG(prompts), 1)
 ```
 ```esql
 // how long inference takes per prompt, and the zero-shot share
-FROM logs-claude_code.transcript-* | WHERE claude_code.inference.total_ms IS NOT NULL
-| STATS p50_s = ROUND(PERCENTILE(claude_code.inference.total_ms, 50) / 1000, 1),
-        p95_s = ROUND(PERCENTILE(claude_code.inference.total_ms, 95) / 1000, 1)
+FROM logs-claude_code.transcript-*, logs-gemini_cli.transcript-* | WHERE ai_assistant.inference.total_ms IS NOT NULL
+| STATS p50_s = ROUND(PERCENTILE(ai_assistant.inference.total_ms, 50) / 1000, 1),
+        p95_s = ROUND(PERCENTILE(ai_assistant.inference.total_ms, 95) / 1000, 1)
 ```
-The **[Claude Code Transcripts] ML Inference Admin** dashboard (fed by the integration's **ML inference statistics** input) charts the same figures over time, plus utilisation and ingest lag, and alerts when the queue backs up. The raw numbers are in `GET _ml/trained_models/_stats`: `number_of_pending_requests`, `average_inference_time_ms`, `throughput_last_minute`, `rejected_execution_count` and `timeout_count`.
+The **[AI Assistant Transcripts] ML Inference Admin** dashboard (fed by the integration's **ML inference statistics** input) charts the same figures over time, plus utilisation and ingest lag, and alerts when the queue backs up. The raw numbers are in `GET _ml/trained_models/_stats`: `number_of_pending_requests`, `average_inference_time_ms`, `throughput_last_minute`, `rejected_execution_count` and `timeout_count`.
 
 ### How much capacity
 Measured on CPU-only ML nodes:
@@ -55,7 +55,7 @@ Measured on CPU-only ML nodes:
 | 10–25 developers | 300–750 | 2–4 | 1 each |
 | 100 developers | ~3,000 | 12–16 | 1–2 each |
 
-Your CPUs may be faster or slower, so measure and adjust. When the zero-shot model is under-sized, prompts still get indexed, but with high `claude_code.inference.total_ms` and ingest lag. When it's badly under-sized, you get queue rejections recorded in `prompt_classification.errors`.
+Your CPUs may be faster or slower, so measure and adjust. When the zero-shot model is under-sized, prompts still get indexed, but with high `ai_assistant.inference.total_ms` and ingest lag. When it's badly under-sized, you get queue rejections recorded in `prompt_classification.errors`.
 
 ### Settings that matter everywhere
 - **1 thread per allocation.** It gave about 2× more work per core than 8-thread allocations, because ingest-time inference is many small requests. This is what Kibana calls *Optimized for ingest*.
@@ -110,7 +110,7 @@ Always test accuracy changes on prompts you didn't use to make the change; tunin
 - `python3 tools/eval_semantic.py --real --verbose` scores the semantic phrases against two labelled prompt sets (dev and held-out) and your real prompts, for a range of thresholds.
 
 ### Classifier thresholds and zero-shot labels
-Everything is in `packages/claude_code_transcripts/data_stream/transcript/elasticsearch/ingest_pipeline/classify.yml`.
+Everything is in `packages/ai_assistant_transcripts/data_stream/claude_code_transcript/elasticsearch/ingest_pipeline/classify.yml`. The Gemini CLI pipelines are generated from the Claude Code ones: after any change run `python3 tools/gen_gemini.py` and, if zero-shot labels changed, `python3 tools/build_gpu_groups.py`.
 
 - **Zero-shot labels:** `inference_config.zero_shot_classification.labels` on the `classify-<group>` processors. Short prompts (under 20 characters) skip the security, agent-action and moderation groups; that condition is the processor's `if`.
 - **Rules:** the `params` of the `aggregate` script.
@@ -135,7 +135,7 @@ Every embedded prompt is compared with **29 threat phrases in 10 concepts** (`to
 - credential theft, data exfiltration, malware development, defense evasion, privilege escalation
 - unauthorized access, social engineering, reconnaissance, persistence, prompt injection
 
-The result is in `claude_code.prompt_classification.semantic.{score, concept, scores.*, threshold}`. A score of at least **0.60** adds `security:semantic_<concept>` and `flagged: true`. The **Claude Code - Semantic Malicious Intent** rule and the Security dashboard read these fields.
+The result is in `ai_assistant.prompt_classification.semantic.{score, concept, scores.*, threshold}`. A score of at least **0.60** adds `security:semantic_<concept>` and `flagged: true`. The **AI Assistant - Semantic Malicious Intent** rule and the Security dashboard read these fields.
 
 | Evaluation at 0.60 | Malicious caught | Benign flagged |
 |---|---|---|
@@ -166,7 +166,7 @@ This is how the zero-shot model went from 512 to 128 tokens:
 ### Add or swap a classifier
 1. Import the model; add it to your sizing file and run `models`. Check its labels with `GET _ml/trained_models/<id>` (`inference_config.*.classification_labels`).
 2. In `classify.yml`, copy an existing `classify-*` inference processor and the `inference-timer-*` script after it. Change `model_id`, `tag` and `target_field: _ml.<name>`, and keep `field_map: {message: text_field}`, `num_top_classes: -1` and the `on_failure`.
-3. Add a `binary[]` entry (or a `zero_shot[]` group) to the `aggregate` params. Add the timer's field under `claude_code.inference.steps` in `data_stream/transcript/fields/fields.yml`.
+3. Add a `binary[]` entry (or a `zero_shot[]` group) to the `aggregate` params. Add the timer's field under `ai_assistant.inference.steps` in `data_stream/claude_code_transcript/fields/ai-assistant.yml`.
 4. Test with `CLASSIFY_PIPELINE_FILE`, then rebuild and upgrade.
 
 **Models that failed during evaluation**, to save you time:
@@ -195,14 +195,14 @@ Self-managed clusters without Cloud Connect need this. The endpoint ID is in `in
 ## 3. Rebuild and upgrade the package
 
 ```bash
-cd packages/claude_code_transcripts
+cd packages/ai_assistant_transcripts
 # bump "version" in manifest.yml (for example 0.1.3) and add a changelog.yml entry
 elastic-package lint && elastic-package build
 curl -X POST "$KIBANA_URL/api/fleet/epm/packages" -H "Authorization: ApiKey $ES_API_KEY" -H 'kbn-xsrf: true' \
-     -H 'Content-Type: application/zip' --data-binary @../../build/packages/claude_code_transcripts-0.1.3.zip
+     -H 'Content-Type: application/zip' --data-binary @../../build/packages/ai_assistant_transcripts-<version>.zip
 ```
 > **Always bump the version before uploading.** Re-uploading a version that is already installed makes Fleet reinstall it, and that recreated the integration policy under a new ID. A new policy means new filestream input IDs, so agents re-read every file: transcripts deduplicate on `_id`, but Desktop log lines were indexed a second time.
 
-Fleet installs new versioned pipelines (`logs-claude_code.transcript-0.1.3*`) and points the data streams at them. Then:
-- Upgrade the integration policies: **Fleet → Integrations → Claude Code Transcripts → Policies → Upgrade**.
+Fleet installs new versioned pipelines (`logs-claude_code.transcript-<version>*` and `logs-gemini_cli.transcript-<version>*`) and points the data streams at them. Then:
+- Upgrade the integration policies: **Fleet → Integrations → AI Assistant Transcripts → Policies → Upgrade**.
 - The integration's **ML inference statistics** input follows the new pipeline names by itself. If you use the older Workflow collector instead, run `PKG_VERSION=<new version> extras/setup.sh inference-monitoring`. Use the same `PKG_VERSION` for `classify`.

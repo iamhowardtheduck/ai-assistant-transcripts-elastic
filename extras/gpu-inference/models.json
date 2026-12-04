@@ -1,0 +1,8 @@
+{
+ "zeroshot":  {"kind": "nli",  "hf": "cross-encoder/nli-deberta-v3-base",              "max_len": 128, "max_batch": 256},
+ "injection": {"kind": "text", "hf": "protectai/deberta-v3-base-prompt-injection-v2",  "max_len": 512, "max_batch": 32, "labels": ["SAFE", "INJECTION"]},
+ "jailbreak": {"kind": "text", "hf": "jackhhao/jailbreak-classifier",                   "max_len": 512, "max_batch": 32, "labels": ["benign", "jailbreak"]},
+ "toxicity":  {"kind": "text", "hf": "s-nlp/roberta_toxicity_classifier",               "max_len": 512, "max_batch": 32, "labels": ["neutral", "toxic"]},
+ "offensive": {"kind": "text", "hf": "cardiffnlp/twitter-roberta-base-offensive",       "max_len": 512, "max_batch": 32, "labels": ["non_offensive", "offensive"]},
+ "ner":       {"kind": "ner",  "hf": "dslim/bert-base-ner",                             "max_len": 512, "max_batch": 32, "labels": ["O", "B_MISC", "I_MISC", "B_PER", "I_PER", "B_ORG", "I_ORG", "B_LOC", "I_LOC"]}
+}

@@ -1,11 +1,10 @@
 # Load-test deck (Claude Code and Gemini CLI)
 
-> Covers Claude Code and Gemini CLI together. `../claude/deck-performance/` covers Claude Code only, and [`deck-performance/` in gemini-cli-elastic](https://github.com/iamhowardtheduck/gemini-cli-elastic/tree/main/deck-performance) covers Gemini CLI only.
 
 A 13-slide [fslides](https://fslides.dev) presentation of two throughput tests. First, the 2026-11-15 Claude Code test: the Claude Code Transcripts integration on a fresh Elastic Cloud Hosted 9.5.6 deployment, driven by `tools/loadgen.py` toward a customer peak of 25,000 prompts an hour (100,000 a day), covering embedding-only ingest, classification on adaptive and fixed allocations, why ML autoscaling did not scale and the inference-cache caveat. Second, the 2026-11-17 head-to-head: Claude Code and Gemini CLI back to back on one self-managed Elasticsearch 9.5.6 cluster with the same generator (`--product claude|gemini`), which measured the same ML cost per prompt for both (zero-shot 83.7% vs 82.7% of classifier time). The ML sizing for the peak follows, applied to the combined prompt rate.
 
-- **Watch it:** https://iamhowardtheduck.github.io/claude-code-elastic/load-test/
-- **PDF:** [docs/claude-code-transcripts-load-test.pdf](../docs/claude-code-transcripts-load-test.pdf)
+- **Watch it:** https://iamhowardtheduck.github.io/ai-assistant-transcripts-elastic/load-test/
+- **PDF:** [docs/ai-assistant-transcripts-load-test.pdf](../docs/ai-assistant-transcripts-load-test.pdf)
 
 ## Edit it
 
@@ -14,7 +13,7 @@ The deck uses the `elastic-web` fslides kit (`style: 'elastic-web'` in `fslides.
 ```bash
 cd deck-performance
 fslides serve        # player with live reload
-fslides pdf          # re-export, then copy the PDF to docs/claude-code-transcripts-load-test.pdf
+fslides pdf          # re-export, then copy the PDF to docs/ai-assistant-transcripts-load-test.pdf
 ```
 
 On Ubuntu 24.04 headless Chrome may refuse to start ("No usable sandbox"); point `PUPPETEER_EXECUTABLE_PATH` at a Chrome you trust.

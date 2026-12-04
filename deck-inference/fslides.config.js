@@ -1,7 +1,7 @@
 module.exports = {
   style: 'elastic-web',
-  name: 'claude-code-transcripts-inference',
-  title: 'Claude Code and Gemini CLI Transcripts: Inference and Redaction',
+  name: 'ai-assistant-transcripts-inference',
+  title: 'AI Assistant Transcripts: Inference and Redaction',
   port: 30002,
 
   slides: [
@@ -23,7 +23,7 @@ module.exports = {
   labels: [
     'Cover',
     'The path of a prompt',
-    'One design, two integrations',
+    'One design, two assistants',
     'Secret detectors',
     'How redaction works',
     'Embedding',

@@ -9,6 +9,7 @@ while the test data stays isolated from real data and is removed with one call.
   python3 tools/loadgen.py run --rate 1 --duration 600              # 1 human prompt/s for 10 min
   python3 tools/loadgen.py run --ramp 0.5:300,1:300,2:300,4:300     # step load: prompts/s : seconds
   python3 tools/loadgen.py run --rate 2 --no-classify               # embedding only
+  python3 tools/loadgen.py run --rate 2 --gpu                       # classification on the GPU service
   python3 tools/loadgen.py sample                                   # print one generated session, send nothing
   python3 tools/loadgen.py report [--since 30m]                     # per-minute throughput, inference time, lag
   python3 tools/loadgen.py cleanup                                  # delete the load-test data stream
@@ -210,8 +211,8 @@ class GeminiSession(Session):
         return out
 
 PRODUCTS = {   # dataset, field prefix, inference switch tags, session class
-    "claude": ("claude_code.transcript", "claude_code", ["claude_code_embed", "claude_code_classify"], Session),
-    "gemini": ("gemini_cli.transcript", "gemini_cli", ["gemini_cli_embed", "gemini_cli_classify"], GeminiSession),
+    "claude": ("claude_code.transcript", "ai_assistant", ["ai_assistant_embed", "ai_assistant_classify"], Session),
+    "gemini": ("gemini_cli.transcript", "ai_assistant", ["ai_assistant_embed", "ai_assistant_classify"], GeminiSession),
 }
 
 # ------------------------------------------------------------------ run
@@ -225,7 +226,7 @@ def cmd_run(a):
         sys.exit("ES_URL (or CLOUD_ID) not set")
     dataset, _, sw, Sess = PRODUCTS[a.product]
     index = f"logs-{dataset}-{a.namespace}"
-    tags = [sw[0]] + ([] if a.no_classify else [sw[1]])
+    tags = [sw[0]] + ([] if a.no_classify else [sw[1]]) + (["ai_assistant_gpu"] if a.gpu and not a.no_classify else [])
     rng = random.Random(a.seed)
     sessions = [Sess(rng, "loadgen") for _ in range(a.sessions)]
     work = queue.Queue(maxsize=a.workers * 4)
@@ -387,6 +388,7 @@ def main():
     r.add_argument("--duration", type=int, default=300, help="seconds")
     r.add_argument("--ramp", help="steps 'rate:seconds,...'; overrides --rate/--duration")
     r.add_argument("--no-classify", action="store_true", help="embedding only (like turning off Prompt classification)")
+    r.add_argument("--gpu", action="store_true", help="classify through the GPU classifier service (like turning on GPU classification)")
     r.add_argument("--batch", type=int, default=5, help="prompts per bulk request (keeps bulks short, like a tuned agent)")
     r.add_argument("--workers", type=int, default=32, help="concurrent bulk requests")
     r.add_argument("--sessions", type=int, default=200, help="concurrent fictional sessions")

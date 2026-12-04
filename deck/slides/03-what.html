@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Claude Code and Gemini CLI Transcripts: How it works</title>
+<title>AI Assistant Transcripts: How it works</title>
 <link rel="stylesheet" href="style/eweb.css">
 <style>
 h1{font-size:46px;max-width:620px}
@@ -13,11 +13,11 @@ h1{font-size:46px;max-width:620px}
 #flow{left:0;top:0;width:1280px;height:720px}
 </style>
 </head>
-<body data-foot="Claude Code + Gemini CLI Transcripts · How it works">
+<body data-foot="AI Assistant Transcripts · How it works">
 <div class="z">
   <div class="eyebrow in1">What it is</div>
-  <h1 class="in2">Two agents, one approach. <span class="b">Index what they already write.</span></h1>
-  <p class="sub in3">Elastic Agent tails Claude Code and Gemini CLI transcripts on each workstation. Two sibling integrations parse, map and redact every line the same way.</p>
+  <h1 class="in2">Two assistants, one integration. <span class="b">Index what they already write.</span></h1>
+  <p class="sub in3">Elastic Agent tails Claude Code and Gemini CLI transcripts on each workstation. One integration, with a switch per assistant, parses, maps and redacts every line the same way.</p>
 </div>
 <div class="notes in5"><div class="tag">Zero touch</div><p>Nothing changes in either agent. No proxy, no SDK, no wrapper. Install it through Fleet, assign a policy, and data shows up.</p></div>
 <svg id="flow" class="iso" viewBox="0 0 1280 720"></svg>
@@ -51,7 +51,7 @@ sc.label({at: [X[0], 70, 6], side: 'l', len: 40, title: 'Gemini CLI', sub: ['~/.
 sc.label({at: [X[1] + 80, 10, 54], side: 'r', len: 30, title: 'Elastic Agent', sub: 'filestream', raw: true, delay: .98});
 sc.label({at: [X[2] + 90, 0, 30], side: 'r', len: 30, title: 'Ingest pipeline', sub: 'ECS, gen_ai.*, redaction', delay: 1.06});
 sc.label({at: [X[3] + 70, 20, 50], side: 'r', len: 40, title: 'ML inference', sub: 'Optional', delay: 1.14});
-sc.label({at: [X[4] + 130, -20, 26], side: 'r', len: 30, title: 'Elastic', sub: ['5 dashboards', '18 rules'], raw: true, delay: 1.22});
+sc.label({at: [X[4] + 130, -20, 26], side: 'r', len: 30, title: 'Elastic', sub: ['4 dashboards', '10 rules'], raw: true, delay: 1.22});
 // data cubes flowing along the lane after everything has landed
 const FACES = EW.FACES, raw = ['teal', 'yellow', 'orange', 'pink'];
 const flow = Array.from({length: 7}, (_, i) => {

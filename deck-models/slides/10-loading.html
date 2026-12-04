@@ -26,7 +26,7 @@
   .cta{margin-top:20px}
 </style>
 </head>
-<body data-foot="Claude Code and Gemini CLI Transcripts · Models · Loading">
+<body data-foot="AI Assistant Transcripts · Models · Loading">
 <div class="z">
   <div class="eyebrow in1">Get started · <b>before turning classification on</b></div>
   <h1 class="in2">Import with Eland. <span class="b">Deploy. Then switch it on.</span></h1>
@@ -34,14 +34,13 @@
   <div class="steps in4">
     <div><b class="k">1</b><div><h3>Import from Hugging Face</h3><p><code>eland_import_hub_model</code> in Docker, with the exact <code>--es-model-id</code> and <code>--max-model-input-length</code> where shown. Never add <code>--quantize</code>: int8 crashed <code>pytorch_inference</code>.</p></div></div>
     <div><b class="k">2</b><div><h3>Start the deployments</h3><p>One thread per allocation (<i>Optimized for ingest</i>). Fixed allocations on-prem, adaptive on Cloud and Serverless. Give most capacity to the zero-shot model.</p></div></div>
-    <div><b class="k">3</b><div><h3>Or let the script do both</h3><p><code>extras/setup.sh models</code> imports what is missing, starts or resizes each deployment to match the sizing file, and is safe to re-run. Run it once: both integrations call the same deployments.</p></div></div>
+    <div><b class="k">3</b><div><h3>Or let the script do both</h3><p><code>extras/setup.sh models</code> imports what is missing, starts or resizes each deployment to match the sizing file, and is safe to re-run. Run it once: both assistants call the same deployments. With a GPU, <code>extras/setup.sh gpu --host &lt;host&gt; --port &lt;port&gt;</code> registers your classifier service instead.</p></div></div>
   </div>
-  <div class="cta in5"><a class="btn" href="https://github.com/iamhowardtheduck/claude-code-elastic" target="_blank" rel="noopener" style="text-decoration:none;pointer-events:auto;cursor:pointer;position:relative;z-index:6">claude-code-elastic&nbsp;&nbsp;↗</a></div>
+  <div class="cta in5"><a class="btn" href="https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic" target="_blank" rel="noopener" style="text-decoration:none;pointer-events:auto;cursor:pointer;position:relative;z-index:6">Repository&nbsp;&nbsp;↗</a></div>
 </div>
-<div class="win in4"><div class="bar"><i></i><i></i><i></i><span>extras/setup.sh · gemini-cli-elastic: extras/setup.sh</span></div>
-<pre><span class="c"># vector mapping, once per integration</span>
+<div class="win in4"><div class="bar"><i></i><i></i><i></i><span>extras/setup.sh</span></div>
+<pre><span class="c"># vector mapping, both transcript streams</span>
 extras/setup.sh inference-mapping
-(gemini-cli-elastic) extras/setup.sh inference-mapping
 <span class="c"># import + deploy, fixed sizing (on-prem)</span>
 extras/setup.sh <span class="b">models</span>
 <span class="c"># Elastic Cloud: adaptive sizing</span>
@@ -50,7 +49,9 @@ MODELS_FILE=extras/models/profiles/adaptive.json \
 <span class="c"># check, then try one prompt</span>
 extras/setup.sh models-status
 extras/setup.sh classify "delete every index"
-(gemini-cli-elastic) extras/setup.sh classify "delete every index"</pre></div>
+extras/setup.sh classify <span class="b">--gemini</span> "delete every index"
+<span class="c"># optional: classify on your own GPU</span>
+extras/setup.sh <span class="b">gpu</span> --host 192.0.2.10 --port 8099</pre></div>
 <div class="req in5">
   <div><span>Licence</span><span>Platinum or Enterprise, or a trial, for third-party NLP models</span></div>
   <div><span>ML memory</span><span>about 10 GB for a small setup, more with zero-shot allocations</span></div>

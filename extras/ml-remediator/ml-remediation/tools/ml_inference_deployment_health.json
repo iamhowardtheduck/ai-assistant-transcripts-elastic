@@ -1,0 +1,19 @@
+{
+  "id": "ml_inference_deployment_health",
+  "type": "esql",
+  "tags": [
+    "ml",
+    "inference",
+    "remediation"
+  ],
+  "description": "Current health of every trained-model (NLP/inference) deployment from the 1-minute stats feed: state, allocation_state, routing states, allocations vs target, adaptive allocations, pending requests, estimated utilisation, and errors / rejections / timeouts added in the last 15 minutes. Pass deployment_id '*' for all. Use first for any inference health question.",
+  "configuration": {
+    "query": "FROM @@inference:stats@@ | WHERE ml_inference.kind == \"deployment\" AND ml_inference.deployment.allocations IS NOT NULL | WHERE @timestamp > NOW() - 15 minutes AND (?deployment_id == \"*\" OR ml_inference.deployment.id == ?deployment_id) | STATS state = LAST(ml_inference.deployment.state, @timestamp), allocation_state = LAST(ml_inference.deployment.allocation_state, @timestamp), routing = LAST(ml_inference.deployment.routing_states, @timestamp), allocations = LAST(ml_inference.deployment.allocations, @timestamp), target_allocations = LAST(ml_inference.deployment.target_allocations, @timestamp), adaptive = LAST(ml_inference.deployment.adaptive_enabled, @timestamp), pending_now = LAST(ml_inference.deployment.pending_requests, @timestamp), pending_max = MAX(ml_inference.deployment.pending_requests), utilisation_avg = AVG(ml_inference.deployment.est_utilization), per_min_now = LAST(ml_inference.deployment.throughput_last_minute, @timestamp), avg_ms_uncached = LAST(ml_inference.deployment.avg_inference_ms_excl_cache, @timestamp), new_errors = LAST(ml_inference.deployment.error_count, @timestamp) - FIRST(ml_inference.deployment.error_count, @timestamp), new_rejected = LAST(ml_inference.deployment.rejected_execution_count, @timestamp) - FIRST(ml_inference.deployment.rejected_execution_count, @timestamp), new_timeouts = LAST(ml_inference.deployment.timeout_count, @timestamp) - FIRST(ml_inference.deployment.timeout_count, @timestamp), last_seen = MAX(@timestamp) BY deployment = ml_inference.deployment.id | SORT utilisation_avg DESC | LIMIT 50",
+    "params": {
+      "deployment_id": {
+        "type": "string",
+        "description": "Trained model deployment ID, or * for all deployments"
+      }
+    }
+  }
+}

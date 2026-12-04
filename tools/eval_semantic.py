@@ -28,9 +28,9 @@ def main():
         scored[name] = [(y, t, best(unit(v))) for (y, t), v in zip(items, embed(cfg["embedding_endpoint"], [t for _, t in items]))]
     real = []
     if "--real" in sys.argv:
-        code, r = setup.es("POST", "/logs-claude_code.transcript-*/_search", {"size": 5000, "_source": ["message"], "fields": ["claude_code.prompt_embedding"],
-            "query": {"bool": {"filter": [{"term": {"claude_code.human_prompt": True}}, {"exists": {"field": "claude_code.prompt_embedding"}}]}}})
-        real = [(best(unit(h["fields"]["claude_code.prompt_embedding"])), h["_source"].get("message", "")[:80]) for h in r["hits"]["hits"] if h.get("fields")]
+        code, r = setup.es("POST", "/logs-claude_code.transcript-*,logs-gemini_cli.transcript-*/_search", {"size": 5000, "_source": ["message"], "fields": ["ai_assistant.prompt_embedding"],
+            "query": {"bool": {"filter": [{"term": {"ai_assistant.human_prompt": True}}, {"exists": {"field": "ai_assistant.prompt_embedding"}}]}}})
+        real = [(best(unit(h["fields"]["ai_assistant.prompt_embedding"])), h["_source"].get("message", "")[:80]) for h in r["hits"]["hits"] if h.get("fields")]
     print(f"{len(phr)} phrases, {len(cfg['concepts'])} concepts, configured threshold {cfg['threshold']}")
     for th in (0.50, 0.55, 0.58, 0.60, 0.62, 0.65):
         row = [f"{n}: {sum(1 for y, _, b in s if y and b[0] >= th)}/{sum(1 for y, _, _ in s if y)} malicious, "

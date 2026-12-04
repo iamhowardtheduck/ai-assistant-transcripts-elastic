@@ -1,7 +1,7 @@
 name: ML Inference - Stats Collector
 description: >-
   Every minute, snapshots trained-model deployment stats (_ml/trained_models/_stats) and the
-  ingest-pipeline stats of the Claude Code transcript pipelines into the
+  ingest-pipeline stats of the transcript pipelines (Claude Code and Gemini CLI) into the
   ml-inference-stats data stream (default pipeline ml-inference-stats flattens them).
   Feeds the "[ML Inference] Admin" dashboard and the inference throughput alerts.
 enabled: true

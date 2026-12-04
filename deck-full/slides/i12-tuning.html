@@ -21,15 +21,15 @@
 <div class="z">
   <div class="eyebrow in1">Tuning · <b>what to change, and where</b></div>
   <h1 class="in2">Every threshold lives in YAML. <span class="b">Every switch lives in the policy.</span></h1>
-  <p class="sub in3">Policy switches apply on the next agent check-in. Pipeline changes ship as a package version. Edit the Claude Code source once: <code>tools/port_gemini.py</code> (in gemini-cli-elastic) generates the Gemini CLI copy, and <code>--check</code> reports drift.</p>
+  <p class="sub in3">Policy switches apply on the next agent check-in. Pipeline changes ship as a package version. Edit the Claude Code source once: <code>tools/gen_gemini.py</code> generates the Gemini CLI copy, and <code>--check</code> reports drift.</p>
 </div>
 <div class="grid">
-  <div class="card hot in3"><span class="tag">01 · Policy</span><h3>Embed, classify, or neither</h3><p>The integration setting tags each record <code>&lt;prefix&gt;_embed</code> or <code>&lt;prefix&gt;_classify</code>. Classify the teams that need it; embed everyone.</p><div class="where">Fleet · Enable ML inference</div></div>
+  <div class="card hot in3"><span class="tag">01 · Policy</span><h3>Embed, classify, on CPU or GPU</h3><p>Three switches tag each record <code>ai_assistant_embed</code>, <code>_classify</code> and <code>_gpu</code>. The GPU service is optional: register its host and port with <code>setup.sh gpu</code>.</p><div class="where">Fleet · Enable ML inference</div></div>
   <div class="card in3"><span class="tag">02 · Thresholds</span><h3>Per model and per pass</h3><p>Binary thresholds, the agree pair, zero-shot thresholds, flagging and benign labels, moderation corroboration, NER confidence.</p><div class="where">classify.yml · tag aggregate · params</div></div>
   <div class="card in4"><span class="tag">03 · Labels</span><h3>Plain-English categories</h3><p>Add or rename zero-shot labels without retraining. Each label adds cost to its pass, and fewer passes cut the ML bill most.</p><div class="where">classify.yml · inference_config.labels</div></div>
   <div class="card in4"><span class="tag">04 · Semantic phrases</span><h3>Describe intent, then measure</h3><p>Edit the phrases, re-embed them, then score them on the held-out set before you trust a new threshold.</p><div class="where">tools/semantic-concepts.json · build_semantic.py · eval_semantic.py</div></div>
   <div class="card in5"><span class="tag">05 · Redaction</span><h3>Detectors and stop words</h3><p>Add a pattern to the scan, or a stop word when prose is caught. New types appear in <code>secret:&lt;type&gt;</code> automatically.</p><div class="where">default.yml · tag redact-secrets · params.stop</div></div>
-  <div class="card in5"><span class="tag">06 · Models</span><h3>Swap a classifier or the embedder</h3><p>Model IDs are referenced by name. A new embedder needs new phrase vectors and a new threshold, since similarity scales differ.</p><div class="where">docs/inference-tuning.md · extras/models · gemini-cli-elastic: extras/setup.sh</div></div>
+  <div class="card in5"><span class="tag">06 · Models</span><h3>Swap a classifier or the embedder</h3><p>Model IDs are referenced by name. A new embedder needs new phrase vectors and a new threshold, since similarity scales differ.</p><div class="where">docs/inference-tuning.md · extras/models</div></div>
 </div>
 <script src="style/eweb.js"></script>
 <script src="/js/fuckslides.js"></script>

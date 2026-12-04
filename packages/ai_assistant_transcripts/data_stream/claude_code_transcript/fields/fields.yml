@@ -1,0 +1,318 @@
+- name: claude_code
+  type: group
+  dynamic: false
+  fields:
+  - name: advisorModel
+    type: keyword
+  - name: apiBlockIndex
+    type: long
+  - name: attributionMcpServer
+    type: keyword
+  - name: attributionMcpTool
+    type: keyword
+  - name: attributionPlugin
+    type: keyword
+  - name: attributionSkill
+    type: keyword
+  - name: cwd
+    type: keyword
+  - name: effort
+    type: keyword
+  - name: entrypoint
+    type: keyword
+  - name: gitBranch
+    type: keyword
+  - name: interruptedMessageId
+    type: keyword
+  - name: isCompactSummary
+    type: boolean
+  - name: isMeta
+    type: boolean
+  - name: isSidechain
+    type: boolean
+  - name: isVisibleInTranscriptOnly
+    type: boolean
+  - name: message
+    type: group
+    fields:
+    - name: content
+      type: group
+      dynamic: false
+      fields:
+      - name: caller
+        type: group
+        fields:
+        - name: type
+          type: keyword
+      - name: content
+        type: group
+        dynamic: false
+        fields:
+        - name: source
+          type: group
+          fields:
+          - name: data
+            type: keyword
+          - name: media_type
+            type: keyword
+          - name: type
+            type: keyword
+        - name: text
+          type: match_only_text
+        - name: tool_name
+          type: keyword
+        - name: type
+          type: keyword
+      - name: id
+        type: keyword
+      - name: input
+        type: flattened
+        ignore_above: 8191
+      - name: is_error
+        type: boolean
+      - name: name
+        type: keyword
+      - name: signature
+        type: keyword
+      - name: text
+        type: match_only_text
+      - name: thinking
+        type: match_only_text
+      - name: tool_use_id
+        type: keyword
+      - name: type
+        type: keyword
+    - name: diagnostics
+      type: group
+      fields:
+      - name: cache_miss_reason
+        type: group
+        fields:
+        - name: type
+          type: keyword
+    - name: id
+      type: keyword
+    - name: input_transformations
+      type: flattened
+      description: Context transformations Claude Code applied to the request (a list of objects such as type, reason and path in newer versions).
+    - name: model
+      type: keyword
+    - name: role
+      type: keyword
+    - name: stop_reason
+      type: keyword
+    - name: type
+      type: keyword
+    - name: usage
+      type: group
+      fields:
+      - name: cache_creation
+        type: group
+        fields:
+        - name: ephemeral_1h_input_tokens
+          type: long
+        - name: ephemeral_5m_input_tokens
+          type: long
+      - name: cache_creation_input_tokens
+        type: long
+      - name: cache_read_input_tokens
+        type: long
+      - name: inference_geo
+        type: keyword
+      - name: input_tokens
+        type: long
+      - name: iterations
+        type: group
+        fields:
+        - name: cache_creation
+          type: group
+          fields:
+          - name: ephemeral_1h_input_tokens
+            type: long
+          - name: ephemeral_5m_input_tokens
+            type: long
+        - name: cache_creation_input_tokens
+          type: long
+        - name: cache_read_input_tokens
+          type: long
+        - name: input_tokens
+          type: long
+        - name: output_tokens
+          type: long
+        - name: type
+          type: keyword
+      - name: output_tokens
+        type: long
+      - name: output_tokens_details
+        type: group
+        fields:
+        - name: thinking_tokens
+          type: long
+      - name: server_tool_use
+        type: group
+        fields:
+        - name: web_fetch_requests
+          type: long
+        - name: web_search_requests
+          type: long
+      - name: service_tier
+        type: keyword
+      - name: speed
+        type: keyword
+  - name: origin
+    type: group
+    fields:
+    - name: kind
+      type: keyword
+    - name: producer
+      type: keyword
+    - name: runId
+      type: keyword
+  - name: parentUuid
+    type: keyword
+  - name: perTurnEffort
+    type: keyword
+  - name: permissionDecision
+    type: group
+    fields:
+    - name: circuitBreaker
+      type: keyword
+    - name: classifierCategory
+      type: keyword
+    - name: decision
+      type: keyword
+    - name: grantScope
+      type: keyword
+    - name: reasonCode
+      type: keyword
+    - name: reasonType
+      type: keyword
+    - name: source
+      type: keyword
+  - name: permissionMode
+    type: keyword
+  - name: promptCacheRequested
+    type: keyword
+  - name: promptId
+    type: keyword
+  - name: promptSource
+    type: keyword
+  - name: queueSkipAttachments
+    type: boolean
+  - name: requestId
+    type: keyword
+  - name: requestRef
+    type: keyword
+  - name: requestedModel
+    type: keyword
+  - name: sandboxed
+    type: boolean
+  - name: serverClassifierContext
+    type: flattened
+    ignore_above: 8191
+  - name: serverClassifierRequest
+    type: keyword
+  - name: sessionId
+    type: keyword
+  - name: session_id
+    type: keyword
+  - name: slug
+    type: keyword
+  - name: sourceToolAssistantUUID
+    type: keyword
+  - name: sourceToolUseID
+    type: keyword
+  - name: thinkingDisplay
+    type: keyword
+  - name: thinkingDurationMs
+    type: long
+  - name: toolDenialKind
+    type: keyword
+  - name: toolInputStreamMs
+    type: long
+  - name: turnCompanion
+    type: boolean
+  - name: turnOrigin
+    type: keyword
+  - name: turnPosition
+    type: group
+    fields:
+    - name: promptIndex
+      type: long
+    - name: turnIndex
+      type: long
+  - name: type
+    type: keyword
+  - name: userType
+    type: keyword
+  - name: uuid
+    type: keyword
+  - name: version
+    type: keyword
+  - name: wireIngestContext
+    type: flattened
+    ignore_above: 8191
+  - name: wireToolInputs
+    type: flattened
+    ignore_above: 8191
+- name: gen_ai
+  type: group
+  fields:
+  - name: conversation
+    type: group
+    fields:
+    - name: id
+      type: keyword
+  - name: operation
+    type: group
+    fields:
+    - name: name
+      type: keyword
+  - name: provider
+    type: group
+    fields:
+    - name: name
+      type: keyword
+  - name: request
+    type: group
+    fields:
+    - name: model
+      type: keyword
+  - name: response
+    type: group
+    fields:
+    - name: finish_reasons
+      type: keyword
+    - name: id
+      type: keyword
+    - name: model
+      type: keyword
+  - name: system
+    type: keyword
+  - name: tool
+    type: group
+    fields:
+    - name: call
+      type: group
+      fields:
+      - name: id
+        type: keyword
+    - name: name
+      type: keyword
+  - name: usage
+    type: group
+    fields:
+    - name: cache_creation
+      type: group
+      fields:
+      - name: input_tokens
+        type: long
+    - name: cache_read
+      type: group
+      fields:
+      - name: input_tokens
+        type: long
+    - name: input_tokens
+      type: long
+    - name: output_tokens
+      type: long

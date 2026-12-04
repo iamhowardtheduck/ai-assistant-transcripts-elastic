@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>One design, two integrations</title>
+<title>One design, two assistants</title>
 <link rel="stylesheet" href="style/eweb.css">
 <style>
   h1{font-size:44px;max-width:640px}
@@ -21,20 +21,20 @@
   #hero{left:780px;top:60px;width:500px;height:600px}
 </style>
 </head>
-<body data-foot="Inference · One design, two integrations">
+<body data-foot="Inference · One design, two assistants">
 <div class="z">
   <div class="eyebrow in1">Claude Code and Gemini CLI · <b>one inference design</b></div>
   <h1 class="in2">Two sources, one path. <span class="b">Only the names change.</span></h1>
   <p class="sub in3">Claude Code lines and Gemini CLI records each have their own <code>default.yml</code>, then meet the same detectors, the same models and the same thresholds.</p>
-  <div class="same in3"><span><b>19</b> detector types</span><span><b>1</b> embedding endpoint</span><span><b>6</b> deployed NLP models</span><span><b>29</b> threat phrases</span><span><b>11</b> ML calls per prompt</span></div>
+  <div class="same in3"><span><b>20</b> detector types</span><span><b>1</b> embedding endpoint</span><span><b>6</b> deployed NLP models</span><span><b>29</b> threat phrases</span><span><b>11</b> ML calls per prompt</span></div>
   <table class="in4">
     <tr><th>What differs</th><th>Claude Code</th><th>Gemini CLI</th></tr>
-    <tr><td>Field prefix</td><td><code>claude_code.*</code></td><td class="g"><code>gemini_cli.*</code></td></tr>
+    <tr><td>Vendor fields</td><td><code>claude_code.*</code></td><td class="g"><code>gemini_cli.*</code></td></tr>
     <tr><td>Redacted in</td><td>message, message.content, tool inputs</td><td class="g">message, content, toolCalls, thoughts</td></tr>
     <tr><td>Interaction label</td><td>"a question about Claude itself"</td><td class="g">"a question about Gemini itself"</td></tr>
     <tr><td>NER ignores</td><td>Claude, Anthropic, Claude Code</td><td class="g">Gemini, Gemini CLI, Google</td></tr>
   </table>
-  <p class="foot in5">The Gemini pipelines are generated from the Claude Code sources by <code>tools/port_gemini.py</code> (in gemini-cli-elastic). The same real prompts through both pipelines: identical classification on 5 of 6; the one difference is NER ignoring "Gemini".</p>
+  <p class="foot in5">The Gemini pipelines are generated from the Claude Code sources by <code>tools/gen_gemini.py</code>, and both write their results to the shared <code>ai_assistant.*</code> fields. The same real prompts through both pipelines: identical classification on 5 of 6; the one difference is NER ignoring "Gemini".</p>
 </div>
 <svg id="hero" class="iso" viewBox="0 0 500 600"></svg>
 <script src="style/eweb.js"></script>
@@ -53,7 +53,7 @@
   sc.box({x: 175, y: 60, w: 60, d: 60, h: 60, z: 30, c: 'pink', delay: 1.0, drop: 80, float: 3});
   sc.label({at: [20, 20, 70], side: 'l', len: 40, title: 'Claude Code', sub: 'claude_code.*', raw: true, delay: 1.2});
   sc.label({at: [20, 180, 50], side: 'l', len: 50, title: 'Gemini CLI', sub: 'gemini_cli.*', raw: true, delay: 1.3});
-  sc.label({at: [235, 60, 90], side: 'r', len: 40, title: 'Same path', sub: ['19 detectors,', '6 models, 11 calls'], delay: 1.45});
+  sc.label({at: [235, 60, 90], side: 'r', len: 40, title: 'Same path', sub: ['20 detectors,', '6 models, 11 calls'], delay: 1.45});
   sc.run();
 })();
 </script>

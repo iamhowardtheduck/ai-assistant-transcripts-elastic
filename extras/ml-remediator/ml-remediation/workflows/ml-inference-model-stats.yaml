@@ -1,0 +1,42 @@
+name: ML Inference - Model Live Stats
+description: >-
+  Read-only. Returns live config and stats for one trained model or deployment from
+  _ml/trained_models (per-node routing state/reason, allocations, threads, adaptive
+  allocations, queue capacity, inference counts/latency/errors) plus ML node memory.
+  Used by the ML Job Remediator agent (tool ml_trained_model_live_stats).
+enabled: true
+tags: ["ml", "inference", "remediation"]
+
+inputs:
+  - name: model_id
+    type: string
+    required: true
+    description: Trained model ID or deployment ID (wildcards allowed, e.g. * for all)
+
+triggers:
+  - type: manual
+
+steps:
+  - name: stats
+    type: elasticsearch.request
+    with:
+      method: GET
+      path: "/_ml/trained_models/{{ inputs.model_id }}/_stats?filter_path=trained_model_stats.model_id,trained_model_stats.deployment_stats.deployment_id,trained_model_stats.deployment_stats.state,trained_model_stats.deployment_stats.reason,trained_model_stats.deployment_stats.allocation_status,trained_model_stats.deployment_stats.number_of_allocations,trained_model_stats.deployment_stats.threads_per_allocation,trained_model_stats.deployment_stats.adaptive_allocations,trained_model_stats.deployment_stats.queue_capacity,trained_model_stats.deployment_stats.cache_size,trained_model_stats.deployment_stats.priority,trained_model_stats.deployment_stats.peak_throughput_per_minute,trained_model_stats.deployment_stats.nodes.node.*.name,trained_model_stats.deployment_stats.nodes.routing_state,trained_model_stats.deployment_stats.nodes.number_of_pending_requests,trained_model_stats.deployment_stats.nodes.inference_count,trained_model_stats.deployment_stats.nodes.average_inference_time_ms,trained_model_stats.deployment_stats.nodes.average_inference_time_ms_excluding_cache_hits,trained_model_stats.deployment_stats.nodes.error_count,trained_model_stats.deployment_stats.nodes.rejected_execution_count,trained_model_stats.deployment_stats.nodes.timeout_count,trained_model_stats.deployment_stats.nodes.throughput_last_minute,trained_model_stats.model_size_stats"
+    on-failure:
+      continue: true
+
+  - name: ml_memory
+    type: elasticsearch.request
+    with:
+      method: GET
+      path: "/_ml/memory/_stats?filter_path=nodes.*.name,nodes.*.roles,nodes.*.mem.ml"
+    on-failure:
+      continue: true
+
+  - name: ml_info
+    type: elasticsearch.request
+    with:
+      method: GET
+      path: "/_ml/info?filter_path=limits"
+    on-failure:
+      continue: true

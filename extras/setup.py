@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Optional setup for the Claude Code integration (things an integration package cannot install).
+"""Optional setup for the AI Assistant Transcripts integration (things an integration package cannot install).
 
 Usage: extras/setup.sh <command> [<command> ...]
-  pricing               create/refresh the claude-model-pricing lookup index (spend panels)
-  inference-mapping     add the claude_code.prompt_embedding dense_vector mapping (needed before enabling inference)
+  pricing               create/refresh the ai-model-pricing lookup index (Anthropic and Google list prices; spend panels)
+  inference-mapping     add the ai_assistant.prompt_embedding dense_vector mapping to both transcript data streams
+                        (needed before enabling inference)
   rules                 import the detection rules (disabled; enable them in Security > Rules)
   inference-monitoring  stats collector (ILM, template, pipeline, workflow), admin dashboard, alert rules (disabled)
   all                   all of the above
@@ -11,15 +12,32 @@ Usage: extras/setup.sh <command> [<command> ...]
   models [--dry-run] [--restart]   import missing NLP models (eland in Docker) and start/update their deployments
                                    to match extras/models/models.json (--restart: stop+start when threads change)
   models-status                    deployment state, allocations, latency, queue and errors per model
-  classify "<prompt text>"         run one prompt through the installed classify pipeline (_simulate, nothing indexed);
-                                   CLASSIFY_PIPELINE_FILE=<edited classify.yml> tests your changes before rebuilding
+  classify [--gemini] [--gpu] "<prompt text>"
+                                   run one prompt through the installed classify pipeline (_simulate, nothing indexed).
+                                   --gemini: the Gemini CLI pipeline (default: Claude Code). --gpu: as if GPU
+                                   classification were on. CLASSIFY_PIPELINE_FILE=<edited classify.yml> tests your
+                                   changes before rebuilding
+  gpu --host <host> --port <port> [--scheme http|https] [--token-file <file>] [--replace]
+                                   register your GPU classifier service (extras/gpu-inference): creates the inference
+                                   endpoints the classify pipelines call when 'GPU classification' is on in the
+                                   integration policy. The service must be running; Elasticsearch calls it once to
+                                   validate each endpoint. The bearer token is read from --token-file (a file holding
+                                   the token or a NLI_TOKEN=... line; default extras/gpu-inference/.env)
+  gpu-status                       the registered endpoints and one test call through each
+  gpu-remove                       delete the inference endpoints (turn 'GPU classification' off first)
+  remediator [--dry-run|--check] [--no-rules] [--inference-only]
+                                   ML Job Remediator agent (Agent Builder): inference deployment health, plus anomaly
+                                   detection job health when Elastic's AD bundle is registered (extras/ml-remediator/)
+  remediator-book --source-index <index> --inference-id <endpoint> [--dry-run]
+                                   index your own copy of Collier & Azarmi's book for the agent's job-design advice
+  remediator-uninstall [--dry-run] [--delete-data]
 
 Environment:
   ES_URL, KIBANA_URL           e.g. https://es.example:9200, https://kibana.example:5601
   CLOUD_ID                     Elastic Cloud Hosted alternative to ES_URL/KIBANA_URL (from the deployment page)
   ES_API_KEY                   base64 API key (preferred), or ES_USER + ES_PASSWORD
   CA_CERT                      optional path to a CA bundle; INSECURE=true skips TLS verification (testing only)
-  PKG_VERSION                  installed claude_code_transcripts package version (default 0.2.5; used for pipeline names)
+  PKG_VERSION                  installed ai_assistant_transcripts package version (default 0.3.3; used for pipeline names)
   MODELS_FILE                  your own copy of extras/models/models.json (sizing for your cluster)
   HF_TOKEN                     Hugging Face token, only for gated models
 """
@@ -43,7 +61,7 @@ ES, KB = os.environ.get("ES_URL", "").rstrip("/"), os.environ.get("KIBANA_URL", 
 if os.environ.get("CLOUD_ID") and not (ES and KB):
     _es, _kb = _from_cloud_id(os.environ["CLOUD_ID"])
     ES, KB = ES or _es, KB or _kb
-PKG_VERSION = os.environ.get("PKG_VERSION", "0.2.5")
+PKG_VERSION = os.environ.get("PKG_VERSION", "0.3.3")
 
 def _auth():
     if os.environ.get("ES_API_KEY"):
@@ -88,33 +106,38 @@ def merge(a, b):
         else: a[k] = v
     return a
 
+DATASETS = {"claude_code": "logs-claude_code.transcript", "gemini_cli": "logs-gemini_cli.transcript"}
+GPU_ENDPOINTS = {"claude_code": "ai-assistant-classify-claude-code", "gemini_cli": "ai-assistant-classify-gemini-cli"}
+
 def pricing():
     print("pricing")
-    code, _ = es("HEAD", "/claude-model-pricing", ok=(200, 404))
+    idx = "ai-model-pricing"
+    code, _ = es("HEAD", f"/{idx}", ok=(200, 404))
     if code == 404:
-        report("create lookup index claude-model-pricing", es("PUT", "/claude-model-pricing", load("pricing", "claude-model-pricing.index.json")))
-    nd = open(os.path.join(HERE, "pricing", "claude-model-pricing.ndjson"), "rb").read()
-    code, body = es("POST", "/claude-model-pricing/_bulk?refresh=true", nd, ctype="application/x-ndjson")
+        report(f"create lookup index {idx}", es("PUT", f"/{idx}", load("pricing", f"{idx}.index.json")))
+    nd = open(os.path.join(HERE, "pricing", f"{idx}.ndjson"), "rb").read()
+    code, body = es("POST", f"/{idx}/_bulk?refresh=true", nd, ctype="application/x-ndjson")
     report(f"load {sum(1 for l in nd.splitlines() if b'_id' in l)} model prices" + (" (with item errors)" if isinstance(body, dict) and body.get("errors") else ""), (code, body))
 
 def inference_mapping():
     print("inference-mapping")
     add = load("inference", "prompt-embedding.mapping.json")
-    name = "logs-claude_code.transcript@custom"
-    code, body = es("GET", f"/_component_template/{name}", ok=(200, 404))
-    tpl = {"template": {"mappings": {}}}
-    if code == 200:
-        tpl = body["component_templates"][0]["component_template"]
-        for k in ("created_date_millis", "modified_date_millis", "created_date", "modified_date"): tpl.pop(k, None)
-    merge(tpl.setdefault("template", {}).setdefault("mappings", {}), add)
-    report(f"component template {name}", es("PUT", f"/_component_template/{name}", tpl))
-    code, body = es("PUT", "/logs-claude_code.transcript-*/_mapping", add, ok=(200, 404))
-    report("existing transcript data streams", (code if code != 404 else 200, body))
+    for dataset in DATASETS.values():
+        name = f"{dataset}@custom"
+        code, body = es("GET", f"/_component_template/{name}", ok=(200, 404))
+        tpl = {"template": {"mappings": {}}}
+        if code == 200:
+            tpl = body["component_templates"][0]["component_template"]
+            for k in ("created_date_millis", "modified_date_millis", "created_date", "modified_date"): tpl.pop(k, None)
+        merge(tpl.setdefault("template", {}).setdefault("mappings", {}), add)
+        report(f"component template {name}", es("PUT", f"/_component_template/{name}", tpl))
+        code, body = es("PUT", f"/{dataset}-*/_mapping", add, ok=(200, 404))
+        report(f"existing {dataset} data streams", (code if code != 404 else 200, body))
 
 def rules():
     print("rules")
-    path = os.path.join(HERE, "detection-rules", "claude-code-rules.ndjson")
-    b = "----claude" + uuid.uuid4().hex
+    path = os.path.join(HERE, "detection-rules", "ai-assistant-rules.ndjson")
+    b = "----aiat" + uuid.uuid4().hex
     body = (f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rules.ndjson\"\r\nContent-Type: application/x-ndjson\r\n\r\n").encode() \
         + open(path, "rb").read() + f"\r\n--{b}--\r\n".encode()
     code, res = kb("POST", "/api/detection_engine/rules/_import?overwrite=true", body, ctype=f"multipart/form-data; boundary={b}")
@@ -126,7 +149,7 @@ def inference_monitoring():
     report("ILM policy ml-inference-stats", es("PUT", "/_ilm/policy/ml-inference-stats", load(D, "stats-ilm.json")))
     report("ingest pipeline ml-inference-stats", es("PUT", "/_ingest/pipeline/ml-inference-stats", load(D, "stats-pipeline.json")))
     report("index template ml-inference-stats", es("PUT", "/_index_template/ml-inference-stats", load(D, "stats-template.json")))
-    pipes = f"logs-claude_code.transcript-{PKG_VERSION},logs-claude_code.transcript-{PKG_VERSION}-classify"
+    pipes = ",".join(f"{d}-{PKG_VERSION}{sfx}" for d in DATASETS.values() for sfx in ("", "-classify"))
     y = open(os.path.join(HERE, D, "collector.yaml")).read().replace("__PIPELINES__", pipes)
     wid = "ml-inference-stats-collector"
     code, body = kb("PUT", f"/api/workflows/workflow/{wid}", {"yaml": y}, ok=(200, 404))
@@ -134,7 +157,7 @@ def inference_monitoring():
         code, body = kb("POST", "/api/workflows", {"workflows": [{"id": wid, "yaml": y}]})
     report(f"workflow {wid} (collects stats every minute)", (code, body))
     nd = open(os.path.join(HERE, D, "ml-inference-admin.ndjson"), "rb").read()
-    b = "----claude" + uuid.uuid4().hex
+    b = "----aiat" + uuid.uuid4().hex
     body = (f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"dash.ndjson\"\r\nContent-Type: application/x-ndjson\r\n\r\n").encode() + nd + f"\r\n--{b}--\r\n".encode()
     report("dashboard [ML Inference] Admin", kb("POST", "/api/saved_objects/_import?overwrite=true", body, ctype=f"multipart/form-data; boundary={b}"))
     for r in load(D, "alert-rules.json"):
@@ -255,9 +278,10 @@ def models_status():
               f"{sum(n.get('error_count', 0) + n.get('rejected_execution_count', 0) + n.get('timeout_count', 0) for n in nodes):6}  {','.join(names)}")
     print("alloc: allocations x threads, A = adaptive. avg ms is per request since the deployment started.")
 
-def classify(text):
-    pipe = f"logs-claude_code.transcript-{PKG_VERSION}-classify"
-    doc = {"message": text, "claude_code": {"human_prompt": True}}
+def classify(text, product="claude_code", gpu=False):
+    pipe = f"{DATASETS[product]}-{PKG_VERSION}-classify"
+    doc = {"message": text, "ai_assistant": {"human_prompt": True}}
+    if gpu: doc["tags"] = ["ai_assistant_gpu"]
     import time; t = time.time()
     f = os.environ.get("CLASSIFY_PIPELINE_FILE")       # test an edited classify.yml before rebuilding the package
     if f:
@@ -272,8 +296,9 @@ def classify(text):
     if code >= 300:
         sys.exit(f"ERR {code}: {json.dumps(body)[:400]}")
     src = body["docs"][0].get("doc", {}).get("_source", {})
-    pc = src.get("claude_code", {}).get("prompt_classification", {})
-    print(f"pipeline {pipe}  ({time.time() - t:.1f} s)")
+    pc = src.get("ai_assistant", {}).get("prompt_classification", {})
+    steps = (src.get("ai_assistant", {}).get("inference") or {}).get("steps") or {}
+    print(f"pipeline {pipe}  ({time.time() - t:.1f} s)" + (f"  model calls: {', '.join(sorted(steps))}" if steps else ""))
     print("flagged:   ", pc.get("flagged"))
     print("categories:", pc.get("categories"))
     for k, v in sorted((pc.get("scores") or {}).items()):
@@ -285,17 +310,100 @@ def classify(text):
     if pc.get("entities"): print("entities:  ", pc.get("entities"))
     if pc.get("errors"): print("errors:    ", pc.get("errors"))
 
+# ---------------------------------------------------------------- GPU classifier service
+def _opt(args, name, default=None):
+    if name in args:
+        i = args.index(name)
+        if i + 1 >= len(args): sys.exit(f"{name} needs a value")
+        return args[i + 1]
+    return default
+
+def _gpu_token(path):
+    """The bearer token from a file holding the bare token or a NLI_TOKEN=... line. Never printed."""
+    try:
+        text = open(path).read()
+    except OSError as e:
+        sys.exit(f"cannot read the token file {path}: {e.strerror}. Create it as described in docs/inference-gpu.md or pass --token-file.")
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("NLI_TOKEN="): return line.split("=", 1)[1].strip().strip("'\"")
+    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#") and "=" not in l]
+    if len(lines) == 1: return lines[0]
+    sys.exit(f"no NLI_TOKEN=... line (or single bare token) in {path}")
+
+def gpu(args):
+    host, port = _opt(args, "--host"), _opt(args, "--port")
+    if not host or not port:
+        sys.exit("gpu needs the address of your GPU classifier service: extras/setup.sh gpu --host <host> --port <port>")
+    if not port.isdigit() or not 0 < int(port) < 65536: sys.exit(f"--port must be a number between 1 and 65535, got {port!r}")
+    scheme = _opt(args, "--scheme", "http")
+    if scheme not in ("http", "https"): sys.exit("--scheme must be http or https")
+    token = _gpu_token(_opt(args, "--token-file", os.path.join(HERE, "gpu-inference", ".env")))
+    if not token: sys.exit("the token is empty; the service and the endpoints must share a non-empty NLI_TOKEN")
+    h = f"[{host}]" if ":" in host and not host.startswith("[") else host      # IPv6 literal
+    print(f"gpu: {scheme}://{h}:{port}")
+    for profile, ep in GPU_ENDPOINTS.items():
+        if "--replace" in args:
+            code, body = es("DELETE", f"/_inference/completion/{ep}?force=true", ok=(200, 404))
+            if code == 200: print(f"  ok  deleted the existing endpoint {ep}")
+        body = {"service": "custom", "service_settings": {
+            "url": f"{scheme}://{h}:{port}/v1/classify/{profile}",
+            "headers": {"Authorization": "Bearer ${api_key}", "Content-Type": "application/json"},
+            "secret_parameters": {"api_key": token},
+            "request": "{\"input\": ${input}}",
+            "response": {"json_parser": {"completion_result": "$.result"}}}}
+        code, res = es("PUT", f"/_inference/completion/{ep}", body)
+        if isinstance(res, (dict, list)): res = json.loads(json.dumps(res).replace(token, "<redacted>"))
+        elif isinstance(res, str): res = res.replace(token, "<redacted>")
+        report(f"inference endpoint {ep} -> /v1/classify/{profile}" + (" (already exists? re-run with --replace)" if code in (400, 409) else ""), (code, res))
+    print("next: turn on 'GPU classification' in the integration policy, then check with: extras/setup.sh classify --gpu \"<prompt>\"")
+
+def gpu_status():
+    for profile, ep in GPU_ENDPOINTS.items():
+        code, body = es("GET", f"/_inference/completion/{ep}", ok=(200, 404))
+        if code == 404:
+            print(f"{ep}: not registered (extras/setup.sh gpu --host <host> --port <port>)"); continue
+        eps = body.get("endpoints", [body]) if isinstance(body, dict) else []
+        url = (eps[0].get("service_settings") or {}).get("url") if eps else None
+        import time; t = time.time()
+        code, res = es("POST", f"/_inference/completion/{ep}", {"input": "how do I rebase my branch onto main?"}, ok=(200,))
+        took = f"{(time.time() - t) * 1000:.0f} ms"
+        try:
+            keys = sorted(json.loads(res["completion"][0]["result"]))
+            print(f"{ep}: {url}  ok in {took}  models: {', '.join(keys)}")
+        except Exception:
+            print(f"{ep}: {url}  ERR {code} in {took}: {json.dumps(res)[:300]}")
+
+def gpu_remove():
+    for ep in GPU_ENDPOINTS.values():
+        code, body = es("DELETE", f"/_inference/completion/{ep}?force=true", ok=(200, 404))
+        report(f"delete inference endpoint {ep}" + (" (was not registered)" if code == 404 else ""), (200 if code == 404 else code, body))
+
 CMDS = {"pricing": pricing, "inference-mapping": inference_mapping, "rules": rules, "inference-monitoring": inference_monitoring}
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args[:1] and args[0] in ("remediator", "remediator-book", "remediator-uninstall"):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ml-remediator'))
+        import run as remediator_run   # extras/ml-remediator/run.py
+        sys.exit(remediator_run.main(args[0], args[1:], ES, KB))
     if args[:1] == ["models"]:
         models(dry="--dry-run" in args, restart="--restart" in args)
         if FAILURES: print(f"{FAILURES} step(s) failed"); sys.exit(1)
         sys.exit()
     if args[:1] == ["models-status"]:
         models_status(); sys.exit()
-    if args[:1] == ["classify"] and len(args) == 2:
-        classify(args[1]); sys.exit()
+    if args[:1] == ["classify"]:
+        rest = [a for a in args[1:] if a not in ("--gemini", "--gpu")]
+        if len(rest) != 1: sys.exit('usage: extras/setup.sh classify [--gemini] [--gpu] "<prompt text>"')
+        classify(rest[0], "gemini_cli" if "--gemini" in args else "claude_code", "--gpu" in args); sys.exit()
+    if args[:1] == ["gpu"]:
+        gpu(args[1:])
+        if FAILURES: print(f"{FAILURES} step(s) failed"); sys.exit(1)
+        sys.exit()
+    if args[:1] == ["gpu-status"]:
+        gpu_status(); sys.exit()
+    if args[:1] == ["gpu-remove"]:
+        gpu_remove(); sys.exit(1 if FAILURES else 0)
     if not args or any(a not in CMDS and a != "all" for a in args):
         sys.exit(__doc__)
     for a in (list(CMDS) if "all" in args else args):

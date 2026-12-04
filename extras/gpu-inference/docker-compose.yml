@@ -1,0 +1,22 @@
+# GPU classifier service for the AI Assistant Transcripts classify pipelines (optional, self-managed clusters).
+# See docs/inference-gpu.md.
+services:
+  gpu-classifier:
+    build: .
+    image: ai-assistant-gpu-classifier:0.3
+    container_name: ai-assistant-gpu-classifier
+    restart: unless-stopped
+    env_file: .env                     # NLI_TOKEN=<bearer token, shared with the Elasticsearch inference endpoints>
+    environment:
+      NLI_GPU_MEM_FRACTION: "${GPU_MEM_FRACTION:-0.25}"   # share of GPU memory; 1.0 on a dedicated card
+    volumes:
+      - hf-cache:/hf
+    ports:
+      # GPU_BIND: the address your Elasticsearch ingest nodes call. Never 0.0.0.0 on a host with a public interface.
+      - "${GPU_BIND:-127.0.0.1}:${GPU_PORT:-8099}:8099"
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+volumes:
+  hf-cache:

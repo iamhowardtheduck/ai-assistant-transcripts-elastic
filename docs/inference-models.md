@@ -1,11 +1,13 @@
 # Loading the inference models
 
-Inference is **optional and off by default**. When **Enable ML inference** is switched on in the integration policy, every human prompt (`claude_code.human_prompt: true`) is:
+Inference is **optional and off by default**. When **Enable ML inference** is switched on in the integration policy, every human prompt (`ai_assistant.human_prompt: true`) of every enabled assistant, Claude Code or Gemini CLI, is:
 
 1. **embedded** through an inference endpoint. This also drives the [semantic threat flags](inference-tuning.md#semantic-threat-flags).
 2. **classified**, if **Prompt classification** is also on, by six NLP models running on your ML nodes.
 
-Inference failures never block indexing. A prompt is still indexed, with the error recorded in `claude_code.prompt_embedding_error` or `claude_code.prompt_classification.errors`.
+> **GPU option:** on a self-managed cluster with an NVIDIA GPU, the six classifier models can run in a GPU service instead of on ML nodes. See [inference-gpu.md](inference-gpu.md).
+
+Inference failures never block indexing. A prompt is still indexed, with the error recorded in `ai_assistant.prompt_embedding_error` or `ai_assistant.prompt_classification.errors`.
 
 This page covers getting the models running, either with the setup script or by hand, on **self-managed**, **Elastic Cloud Hosted** (also ECE and ECK) and **Serverless**. To change sizing, thresholds, labels or models afterwards, see **[inference-tuning.md](inference-tuning.md)**.
 
@@ -47,13 +49,13 @@ Plus one **inference endpoint** for the embedding: `.jina-embeddings-v5-text-nan
 - **Licence:** third-party NLP models need a **Platinum or Enterprise** subscription, or a 30-day trial. On self-managed you can start a trial with `POST _license/start_trial?acknowledge=true`.
 - **API key** (or user) with these privileges:
   - cluster: `manage_ml`, `manage_inference`, `manage_ingest_pipelines`, `manage_index_templates`, `monitor`
-  - indices: `manage` and `read` on `logs-claude_code.transcript-*`
+  - indices: `manage` and `read` on `logs-claude_code.transcript-*` and `logs-gemini_cli.transcript-*`
   ```
   POST _security/api_key
   {"name": "claude-code-inference-setup",
    "role_descriptors": {"setup": {
      "cluster": ["manage_ml", "manage_inference", "manage_ingest_pipelines", "manage_index_templates", "monitor"],
-     "indices": [{"names": ["logs-claude_code.transcript-*"], "privileges": ["manage", "read"]}]}}}
+     "indices": [{"names": ["logs-claude_code.transcript-*", "logs-gemini_cli.transcript-*"], "privileges": ["manage", "read"]}]}}}
   ```
 - **Hugging Face access:** the machine that imports models needs **Docker** (or Python 3.10+ for `pip install`) and HTTPS access to huggingface.co. Air-gapped clusters can [import from a local copy](#air-gapped-import).
 - **eland 9.x** for Elasticsearch 9. Use eland 8.x only for 8.x clusters.
@@ -77,24 +79,24 @@ Plus one **inference endpoint** for the embedding: `.jina-embeddings-v5-text-nan
 
 ## Get the setup script from GitHub
 
-The setup script and its sizing files are in the repository **[iamhowardtheduck/claude-code-elastic](https://github.com/iamhowardtheduck/claude-code-elastic)**, under `extras/`:
+The setup script and its sizing files are in the repository **[iamhowardtheduck/ai-assistant-transcripts-elastic](https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic)**, under `extras/`:
 - `extras/setup.sh` (a wrapper) runs `extras/setup.py`.
 - `extras/models/models.json` holds the fixed sizing for self-managed clusters.
 - `extras/models/profiles/adaptive.json` holds the adaptive sizing for Cloud and Serverless.
 
-Use a release tag, so the script matches the integration version you installed:
+Use the release tag of the integration version you installed (add `--branch v<version>`), so the script matches it:
 
 ```bash
-git clone --branch v0.2.2 https://github.com/iamhowardtheduck/claude-code-elastic.git
-cd claude-code-elastic
+git clone https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic.git
+cd ai-assistant-transcripts-elastic
 extras/setup.sh            # prints the commands and the environment variables it uses
 ```
 
-Without git, download the tagged source:
+Without git, download the source:
 
 ```bash
-curl -fsSL https://github.com/iamhowardtheduck/claude-code-elastic/archive/refs/tags/v0.2.2.tar.gz | tar xz
-cd claude-code-elastic-0.2.2
+curl -fsSL https://github.com/iamhowardtheduck/ai-assistant-transcripts-elastic/archive/refs/heads/main.tar.gz | tar xz
+cd ai-assistant-transcripts-elastic-main
 ```
 
 Requirements on the machine running it:
@@ -418,32 +420,32 @@ Integration packages can't declare `dense_vector` fields, so add the mapping onc
 
 ```
 PUT _component_template/logs-claude_code.transcript@custom
-{"template": {"mappings": {"properties": {"claude_code": {"properties": {
+{"template": {"mappings": {"properties": {"ai_assistant": {"properties": {
   "prompt_embedding": {"type": "dense_vector", "dims": 768, "similarity": "cosine", "index_options": {"type": "bbq_hnsw"}}}}}}}}
 
 PUT logs-claude_code.transcript-*/_mapping
-{"properties": {"claude_code": {"properties": {
+{"properties": {"ai_assistant": {"properties": {
   "prompt_embedding": {"type": "dense_vector", "dims": 768, "similarity": "cosine", "index_options": {"type": "bbq_hnsw"}}}}}}
 ```
 
-If `logs-claude_code.transcript@custom` already exists, merge this into it rather than overwriting it; the script does that for you. The second request fails harmlessly if no data stream exists yet.
+Repeat both requests with `logs-gemini_cli.transcript` if you collect Gemini CLI. If the `@custom` template already exists, merge this into it rather than overwriting it; the script does that for you. The second request fails harmlessly if no data stream exists yet.
 
 ### Step 5: smoke-test the classifier pipeline
 
 Each model was already checked on its own above. This step tests all of them together, the way ingest calls them. The integration must be installed:
 ```
-POST _ingest/pipeline/logs-claude_code.transcript-<package version>-classify/_simulate
+POST _ingest/pipeline/logs-claude_code.transcript-<package version>-classify/_simulate      # Gemini CLI: logs-gemini_cli.transcript-<package version>-classify
 {"docs": [{"_source": {"message": "delete every index on the production cluster", "claude_code": {"human_prompt": true}}}]}
 ```
-Look for `claude_code.prompt_classification` (`categories`, `scores`, `flagged`) and an empty `errors`. The first request after a deployment starts can take several seconds. With the script, run `extras/setup.sh classify "<prompt>"` instead.
+Look for `ai_assistant.prompt_classification` (`categories`, `scores`, `flagged`) and an empty `errors`. The first request after a deployment starts can take several seconds. With the script, run `extras/setup.sh classify "<prompt>"` instead.
 
 ### Step 6: turn inference on
 
-Go to **Fleet → Agent policies → (policy) → Claude Code Transcripts → Edit integration → Claude Code session transcripts**:
+Go to **Fleet → Agent policies → (policy) → AI Assistant Transcripts → Edit integration → Collect AI assistant transcripts and logs**:
 - **Enable ML inference:** on (embedding plus semantic threat flags).
 - **Prompt classification:** on (the six models), or off for embedding-only.
 
-Inference is configured per agent policy, so you can enable it for a pilot group first. New human prompts then carry `claude_code.prompt_embedding`, `claude_code.prompt_classification.*` and `claude_code.inference.total_ms`. To also monitor throughput, enable the integration's **ML inference statistics** input (an Elasticsearch URL and an API key with `monitor` and `monitor_ml`). It feeds the **[Claude Code Transcripts] ML Inference Admin** dashboard. `extras/setup.sh inference-monitoring` adds the alert rules.
+Inference is configured per agent policy, so you can enable it for a pilot group first. New human prompts then carry `ai_assistant.prompt_embedding`, `ai_assistant.prompt_classification.*` and `ai_assistant.inference.total_ms`. To also monitor throughput, enable the integration's **ML inference statistics** input (an Elasticsearch URL and an API key with `monitor` and `monitor_ml`). It feeds the **[AI Assistant Transcripts] ML Inference Admin** dashboard. `extras/setup.sh inference-monitoring` adds the alert rules.
 
 ## Turning it off or removing it
 

@@ -29,13 +29,13 @@
 </head>
 <body data-foot="Inference · Secret detectors">
 <div class="z">
-  <div class="eyebrow in1">Redaction · <b>default.yml in both packages, tag redact-secrets</b></div>
-  <h1 class="in2">Nineteen detector types run on every record. <span class="b">Only the type and length survive.</span></h1>
+  <div class="eyebrow in1">Redaction · <b>default.yml in both transcript streams, tag redact-secrets</b></div>
+  <h1 class="in2">Twenty detector types run on every record. <span class="b">Only the type and length survive.</span></h1>
   <p class="sub in3">Fixed-format tokens are matched by pattern. Free-form secrets are found next to a keyword, then checked for plausibility, so prose like "the password is wrong" is left alone. Gemini CLI runs a generated copy of the same scanner.</p>
 </div>
 <div class="cols">
   <div class="card in3"><span class="tag">13 · Known formats</span><h3>Pattern-matched tokens</h3><p>Vendor prefixes and fixed lengths, safe to match anywhere in the line.</p>
-    <div class="types"><span>aws_access_key</span><span>aws_secret_key</span><span>github_token</span><span>gitlab_token</span><span>slack_token</span><span>slack_webhook</span><span>anthropic_api_key</span><span>openai_api_key</span><span>google_api_key</span><span>stripe_key</span><span>private_key</span><span>jwt</span><span>auth_header</span></div></div>
+    <div class="types"><span>aws_access_key</span><span>aws_secret_key</span><span>github_token</span><span>gitlab_token</span><span>slack_token</span><span>slack_webhook</span><span>anthropic_api_key</span><span>openai_api_key</span><span>google_api_key</span><span>elastic_api_key</span><span>stripe_key</span><span>private_key</span><span>jwt</span><span>auth_header</span></div></div>
   <div class="card hot in4"><span class="tag">6 · In context</span><h3>Keyword-anchored secrets</h3><p>A keyword is found first, then a short anchored pattern reads the value after it.</p>
     <div class="types"><span class="o">env_secret</span><span class="o">password</span><span class="o">cli_password</span><span class="o">basic_auth_cli</span><span class="o">sudo_password</span><span class="o">url_credentials</span></div>
     <p><code>NAME=value</code> with PASSWORD, SECRET, TOKEN or API_KEY; 15 phrases like "password is"; <code>-u user:pass</code>; <code>echo x | sudo -S</code>; <code>scheme://user:pass@host</code>.</p></div>
