@@ -1,3 +1,16 @@
+- version: 0.2.7
+  changes:
+  - description: ml_remediation - store the remediation trigger as triggered_by. The workflows send it as source, which clashes with the ECS source object (and with any logs@custom template that maps source.*), so documents were rejected.
+    type: bugfix
+    link: https://github.com/iamhowardtheduck/claude-code-elastic/pull/14
+- version: 0.2.6
+  changes:
+  - description: New ml_remediation data stream (logs-claude_code_transcripts.ml_remediation-*, no agent input) for the ML Job Remediator's action log, and a fourth dashboard, [Claude Code Transcripts] ML Job Health & Remediation. extras/setup.sh remediator writes to the data stream when it exists and no longer installs its own index or dashboard.
+    type: enhancement
+    link: https://github.com/iamhowardtheduck/claude-code-elastic/pull/14
+  - description: Docs - ML Job Remediator agent (optional extra, extras/setup.sh remediator) - an Agent Builder agent that monitors and remediates the trained-model inference deployments behind prompt classification and, with Elastic's anomaly detection bundle, anomaly detection jobs; its job-design advice cites Collier and Azarmi's book Machine Learning with the Elastic Stack, indexed from your own copy.
+    type: enhancement
+    link: https://github.com/iamhowardtheduck/claude-code-elastic/pull/14
 - version: 0.2.5
   changes:
   - description: Entity Analytics docs - with Entity Store V2 a user is identified by user.name together with host.id (Elastic Agent adds it), so events without host.id raise only the host risk score; risk scoring is turned on under Security > Manage, Entity analytics.

@@ -1,10 +1,10 @@
 # Full deck (Claude Code and Gemini CLI)
 
-The overview, inference and load-test decks in one 36-slide [fslides](https://fslides.dev) presentation, in the elastic-web kit, covering both integrations:
+The overview, inference and load-test decks in one 37-slide [fslides](https://fslides.dev) presentation, in the elastic-web kit, covering both integrations:
 
 1. **Overview** (`o*`, from `deck/`): cover, problem, how it works, data streams, every line structured, shared and different.
 2. **Inference and redaction** (`i*`, from `deck-inference/`, without its closing slide), in place of the overview's redaction and ML slides.
-3. **Overview, continued:** dashboards, detection rules, why it works, what it solves.
+3. **Overview, continued:** dashboards, detection rules, the ML Job Remediator agent, why it works, what it solves.
 4. **Load test** (`p*`, from `deck-performance/`): the Claude Code test on Elastic Cloud and the Claude Code vs Gemini CLI head-to-head.
 5. **Get started.**
 

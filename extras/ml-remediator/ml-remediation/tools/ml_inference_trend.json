@@ -1,0 +1,19 @@
+{
+  "id": "ml_inference_trend",
+  "type": "esql",
+  "tags": [
+    "ml",
+    "inference",
+    "remediation"
+  ],
+  "description": "24h trend for trained-model deployments in 30-minute buckets: max pending requests, average and peak requests/min, average estimated utilisation (1.0 = every allocation busy), allocations, and errors/rejections/timeouts. Use to tell a sustained capacity shortfall from a short burst, and to size allocations.",
+  "configuration": {
+    "query": "FROM @@inference:stats@@ | WHERE ml_inference.kind == \"deployment\" AND ml_inference.deployment.allocations IS NOT NULL | WHERE @timestamp > NOW() - 24 hours AND (?deployment_id == \"*\" OR ml_inference.deployment.id == ?deployment_id) | STATS pending_max = MAX(ml_inference.deployment.pending_requests), per_min_avg = AVG(ml_inference.deployment.throughput_last_minute), per_min_peak = MAX(ml_inference.deployment.throughput_last_minute), utilisation = AVG(ml_inference.deployment.est_utilization), allocations = MAX(ml_inference.deployment.allocations), errors = MAX(ml_inference.deployment.error_count) - MIN(ml_inference.deployment.error_count), rejected = MAX(ml_inference.deployment.rejected_execution_count) - MIN(ml_inference.deployment.rejected_execution_count), timeouts = MAX(ml_inference.deployment.timeout_count) - MIN(ml_inference.deployment.timeout_count) BY deployment = ml_inference.deployment.id, bucket = BUCKET(@timestamp, 30 minutes) | SORT deployment, bucket DESC | LIMIT 200",
+    "params": {
+      "deployment_id": {
+        "type": "string",
+        "description": "Trained model deployment ID, or * for all deployments"
+      }
+    }
+  }
+}

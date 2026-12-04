@@ -1,0 +1,112 @@
+name: ML Inference - Manage Deployment
+description: >-
+  Changes one trained-model deployment and verifies the result: action update
+  (number_of_allocations, or adaptive allocations min/max), start, or stop.
+  Logs before/after to ml-remediation-log. Called by the ML Job Remediator agent
+  (tool ml_manage_inference_deployment, which always asks the user first). Never deletes.
+enabled: true
+tags: ["ml", "inference", "remediation"]
+
+inputs:
+  - name: deployment_id
+    type: string
+    required: true
+    description: Deployment ID (for start, the model ID; defaults to deployment_id = model_id)
+  - name: action
+    type: string
+    required: true
+    description: update | start | stop
+  - name: number_of_allocations
+    type: number
+    description: For update/start with fixed allocations. Leave empty when using adaptive allocations.
+  - name: adaptive_min
+    type: number
+    description: For update/start - adaptive allocations min (enables adaptive allocations when set)
+  - name: adaptive_max
+    type: number
+    description: For update/start - adaptive allocations max
+  - name: reason
+    type: string
+    default: ""
+    description: Why this change is being made (logged)
+  - name: source
+    type: string
+    default: agent
+    description: Who triggered this run (agent, manual)
+
+triggers:
+  - type: manual
+
+steps:
+  - name: before
+    type: elasticsearch.request
+    with:
+      method: GET
+      path: "/_ml/trained_models/{{ inputs.deployment_id }}/_stats?filter_path=trained_model_stats.deployment_stats.state,trained_model_stats.deployment_stats.number_of_allocations,trained_model_stats.deployment_stats.adaptive_allocations,trained_model_stats.deployment_stats.allocation_status"
+    on-failure:
+      continue: true
+
+  - name: update_fixed
+    type: elasticsearch.request
+    if: 'inputs.action: update and not inputs.adaptive_min: *'
+    with:
+      method: POST
+      path: "/_ml/trained_models/{{ inputs.deployment_id }}/deployment/_update"
+      body:
+        number_of_allocations: '${{ inputs.number_of_allocations }}'
+
+  - name: update_adaptive
+    type: elasticsearch.request
+    if: 'inputs.action: update and inputs.adaptive_min: *'
+    with:
+      method: POST
+      path: "/_ml/trained_models/{{ inputs.deployment_id }}/deployment/_update"
+      body:
+        adaptive_allocations:
+          enabled: true
+          min_number_of_allocations: '${{ inputs.adaptive_min }}'
+          max_number_of_allocations: '${{ inputs.adaptive_max }}'
+
+  - name: start
+    type: elasticsearch.request
+    if: 'inputs.action: start'
+    with:
+      method: POST
+      path: "/_ml/trained_models/{{ inputs.deployment_id }}/deployment/_start?wait_for=started&timeout=2m{% if inputs.number_of_allocations %}&number_of_allocations={{ inputs.number_of_allocations }}{% endif %}"
+
+  - name: stop
+    type: elasticsearch.request
+    if: 'inputs.action: stop'
+    with:
+      method: POST
+      path: "/_ml/trained_models/{{ inputs.deployment_id }}/deployment/_stop"
+
+  - name: settle
+    type: wait
+    with:
+      duration: 20s
+
+  - name: after
+    type: elasticsearch.request
+    with:
+      method: GET
+      path: "/_ml/trained_models/{{ inputs.deployment_id }}/_stats?filter_path=trained_model_stats.deployment_stats.state,trained_model_stats.deployment_stats.number_of_allocations,trained_model_stats.deployment_stats.adaptive_allocations,trained_model_stats.deployment_stats.allocation_status"
+    on-failure:
+      continue: true
+
+  - name: log
+    type: elasticsearch.request
+    with:
+      method: POST
+      path: "/ml-remediation-log/_doc"
+      body:
+        job_id: "inference:{{ inputs.deployment_id }}"
+        action: "deployment_{{ inputs.action }}"
+        issue: "{{ inputs.reason }}"
+        source: "{{ inputs.source }}"
+        outcome: "applied"
+        execution_id: "{{ execution.id }}"
+        before_state: '${{ steps.before.output }}'
+        after_state: '${{ steps.after.output }}'
+    on-failure:
+      continue: true

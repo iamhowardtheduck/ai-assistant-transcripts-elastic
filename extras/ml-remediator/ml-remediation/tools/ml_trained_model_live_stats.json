@@ -1,0 +1,16 @@
+{
+  "id": "ml_trained_model_live_stats",
+  "type": "workflow",
+  "tags": [
+    "ml",
+    "inference",
+    "remediation"
+  ],
+  "description": "Live (not sampled) config and stats for one trained model or deployment straight from _ml/trained_models: per-node routing state and reason, allocations/threads, adaptive allocations settings, queue capacity, cache size, per-node inference counts/latency/errors, plus ML node memory. Use when the stats feed is stale or you need per-node detail. Read-only.",
+  "configuration": {
+    "workflow_id": "@@workflow:ML Inference - Model Live Stats@@"
+  },
+  "confirmation": {
+    "askUser": "never"
+  }
+}

@@ -13,13 +13,19 @@ Usage: extras/setup.sh <command> [<command> ...]
   models-status                    deployment state, allocations, latency, queue and errors per model
   classify "<prompt text>"         run one prompt through the installed classify pipeline (_simulate, nothing indexed);
                                    CLASSIFY_PIPELINE_FILE=<edited classify.yml> tests your changes before rebuilding
+  remediator [--dry-run|--check] [--no-rules] [--inference-only]
+                                   ML Job Remediator agent (Agent Builder): inference deployment health, plus anomaly
+                                   detection job health when Elastic's AD bundle is registered (extras/ml-remediator/)
+  remediator-book --source-index <index> --inference-id <endpoint> [--dry-run]
+                                   index your own copy of Collier & Azarmi's book for the agent's job-design advice
+  remediator-uninstall [--dry-run] [--delete-data]
 
 Environment:
   ES_URL, KIBANA_URL           e.g. https://es.example:9200, https://kibana.example:5601
   CLOUD_ID                     Elastic Cloud Hosted alternative to ES_URL/KIBANA_URL (from the deployment page)
   ES_API_KEY                   base64 API key (preferred), or ES_USER + ES_PASSWORD
   CA_CERT                      optional path to a CA bundle; INSECURE=true skips TLS verification (testing only)
-  PKG_VERSION                  installed claude_code_transcripts package version (default 0.2.5; used for pipeline names)
+  PKG_VERSION                  installed claude_code_transcripts package version (default 0.2.7; used for pipeline names)
   MODELS_FILE                  your own copy of extras/models/models.json (sizing for your cluster)
   HF_TOKEN                     Hugging Face token, only for gated models
 """
@@ -43,7 +49,7 @@ ES, KB = os.environ.get("ES_URL", "").rstrip("/"), os.environ.get("KIBANA_URL", 
 if os.environ.get("CLOUD_ID") and not (ES and KB):
     _es, _kb = _from_cloud_id(os.environ["CLOUD_ID"])
     ES, KB = ES or _es, KB or _kb
-PKG_VERSION = os.environ.get("PKG_VERSION", "0.2.5")
+PKG_VERSION = os.environ.get("PKG_VERSION", "0.2.7")
 
 def _auth():
     if os.environ.get("ES_API_KEY"):
@@ -288,6 +294,10 @@ def classify(text):
 CMDS = {"pricing": pricing, "inference-mapping": inference_mapping, "rules": rules, "inference-monitoring": inference_monitoring}
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args[:1] and args[0] in ("remediator", "remediator-book", "remediator-uninstall"):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ml-remediator'))
+        import run as remediator_run   # extras/ml-remediator/run.py
+        sys.exit(remediator_run.main(args[0], args[1:], ES, KB))
     if args[:1] == ["models"]:
         models(dry="--dry-run" in args, restart="--restart" in args)
         if FAILURES: print(f"{FAILURES} step(s) failed"); sys.exit(1)

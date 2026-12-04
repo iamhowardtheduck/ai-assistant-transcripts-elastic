@@ -1,0 +1,7 @@
+title: ML Job Remediator actions
+type: logs
+elasticsearch:
+  index_template:
+    mappings:
+      # The workflows log whole before/after state objects; only the fields below are indexed.
+      dynamic: false

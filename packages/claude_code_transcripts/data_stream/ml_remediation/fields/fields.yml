@@ -1,0 +1,45 @@
+- name: job_id
+  type: keyword
+  description: Anomaly detection job ID, or `inference:<deployment_id>` for trained-model deployment actions.
+- name: datafeed_id
+  type: keyword
+  description: Datafeed ID.
+- name: issue
+  type: keyword
+  description: The problem that triggered the action (for example delayed_data, failed, hard_limit), or the reason given for a deployment change.
+- name: action
+  type: keyword
+  description: What was done, for example restart_job, start_datafeed, raise_query_delay, escalate, deployment_update.
+- name: outcome
+  type: keyword
+  description: Result of the action, for example applied, success, failed, skipped, escalated.
+- name: auto
+  type: boolean
+  description: True when automation took the action without a person.
+- name: detail
+  type: text
+  description: Free-text detail or error message.
+- name: job_state_before
+  type: keyword
+  description: Job state before the action.
+- name: datafeed_state_before
+  type: keyword
+  description: Datafeed state before the action.
+- name: query_delay_before
+  type: keyword
+  description: Datafeed query_delay before the action.
+- name: query_delay_after
+  type: keyword
+  description: Datafeed query_delay after the action.
+- name: triggered_by
+  type: keyword
+  description: Who triggered the action (alert, sweep, agent, manual). The workflows send it as `source`; the pipeline renames it, because `source` is an ECS object.
+- name: workflow_id
+  type: keyword
+  description: Kibana Workflow that took the action.
+- name: execution_id
+  type: keyword
+  description: Workflow execution ID.
+- name: case_id
+  type: keyword
+  description: Kibana Case opened or updated for an escalation.

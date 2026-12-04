@@ -2,7 +2,7 @@
 
 > Claude Code only: a copy of the original `deck/` deck. `../../deck/` covers Claude Code and Gemini CLI together, and [`deck/` in gemini-cli-elastic](https://github.com/iamhowardtheduck/gemini-cli-elastic/tree/main/deck) covers Gemini CLI only.
 
-A 12-slide [fslides](https://github.com/fslides/fslides) presentation on this integration: what it collects, why it's built the way it is, and what it solves for security, leadership and compliance teams.
+A 13-slide [fslides](https://github.com/fslides/fslides) presentation on this integration: what it collects, why it's built the way it is, and what it solves for security, leadership and compliance teams.
 
 - **Watch it:** https://iamhowardtheduck.github.io/claude-code-elastic/claude/
 - **PDF:** [docs/claude/claude-code-transcripts-deck.pdf](../../docs/claude/claude-code-transcripts-deck.pdf)

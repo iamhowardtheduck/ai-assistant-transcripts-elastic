@@ -12,9 +12,9 @@
 .col .tag{margin-bottom:12px}
 
 h1{font-size:46px}
-.cols{position:absolute;left:72px;right:72px;top:236px;bottom:80px;grid-template-columns:1.15fr 1fr 1fr}
+.cols{position:absolute;left:72px;right:72px;top:236px;bottom:80px;grid-template-columns:1.1fr 1fr 1fr 1fr}
 .big{display:flex;align-items:flex-end;gap:12px;height:90px}
-.big .stat{font-size:88px}
+.big .stat{font-size:72px}
 .big .post{font-size:14px;line-height:1.35;color:var(--char);padding-bottom:10px}
 .ds{font:500 11.5px var(--mono);color:var(--blue);margin-top:14px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
@@ -27,29 +27,36 @@ h1{font-size:46px}
 <body data-foot="Claude Code Transcripts · Data streams">
 <div class="z">
   <div class="eyebrow in1">What it contains</div>
-  <h1 class="in2">Three data streams. <span class="b">One package.</span></h1>
+  <h1 class="in2">Four data streams. <span class="b">One package.</span></h1>
 </div>
 <div class="cols">
   <div class="col in3">
     <div class="tag">01 · Session transcripts</div>
     <div class="big"><span class="stat" data-n="200" data-post="+">200+</span><span class="post">fields per<br>conversation line</span></div>
-    <div class="ds">claude_code_transcripts.transcript</div>
+    <div class="ds">claude_code_transcripts.<wbr>transcript</div>
     <div class="chips"><span class="chip">CLI</span><span class="chip">VS Code</span><span class="chip">JetBrains</span><span class="chip">Desktop</span><span class="chip">Cowork</span></div>
     <div class="how"><p><b>One document per line:</b> prompts, responses, thinking, tool calls and results, subagents and token usage. <span class="mono">event.id</span> becomes <span class="mono">_id</span>.</p></div>
   </div>
   <div class="col in4">
     <div class="tag">02 · Desktop &amp; MCP logs</div>
     <div class="big"><span class="stat" data-n="4">4</span><span class="post">log families<br>parsed</span></div>
-    <div class="ds">claude_code_transcripts.desktop_log</div>
+    <div class="ds">claude_code_transcripts.<wbr>desktop_log</div>
     <div class="chips"><span class="chip">main.log</span><span class="chip">mcp.log</span><span class="chip">mcp-server-*</span><span class="chip">chrome-native-host</span></div>
     <div class="how"><p><b>MCP traffic, structured:</b> requests, responses and notifications become server, method and outcome.</p></div>
   </div>
   <div class="col in5">
     <div class="tag">03 · ML inference stats <span class="opt">· optional</span></div>
     <div class="big"><span class="stat" data-n="60">60</span><span class="post">seconds<br>between polls</span></div>
-    <div class="ds">claude_code_transcripts.inference_stats</div>
+    <div class="ds">claude_code_transcripts.<wbr>inference_stats</div>
     <div class="chips"><span class="chip">trained models</span><span class="chip">ingest pipelines</span></div>
     <div class="how"><p><b>Is inference keeping up?</b> A CEL input polls model and pipeline stats so the admin dashboard can tell you.</p></div>
+  </div>
+  <div class="col in6">
+    <div class="tag">04 · ML Job Remediator <span class="opt">· optional</span></div>
+    <div class="big"><span class="stat" data-n="15">15</span><span class="post">fields per<br>action</span></div>
+    <div class="ds">claude_code_transcripts.<wbr>ml_remediation</div>
+    <div class="chips"><span class="chip">workflows</span><span class="chip">agent</span></div>
+    <div class="how"><p><b>What did automation do?</b> The remediator logs every fix, escalation and deployment change. No agent input.</p></div>
   </div>
 </div>
 <script src="style/eweb.js"></script>

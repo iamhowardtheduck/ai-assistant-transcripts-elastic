@@ -1,6 +1,6 @@
 # Claude Code → Elastic
 
-An Elastic Agent integration (`claude_code_transcripts`) that ships **Claude Code session transcripts** and **Claude Desktop app/MCP logs** to Elasticsearch. It maps them to ECS and the `gen_ai.*` fields, redacts secrets at ingest, and can optionally run **ML inference** on every human prompt: semantic embeddings plus NLP classification for prompt injection, jailbreaks, toxicity, intent and PII. A toggle controls the inference. It ships with business and security dashboards, and its detection rules feed **Entity Analytics**: every alert carries `user.name` and `host.name`, so it adds to that developer's and workstation's risk score.
+An Elastic Agent integration (`claude_code_transcripts`) that ships **Claude Code session transcripts** and **Claude Desktop app/MCP logs** to Elasticsearch. It maps them to ECS and the `gen_ai.*` fields, redacts secrets at ingest, and can optionally run **ML inference** on every human prompt: semantic embeddings plus NLP classification for prompt injection, jailbreaks, toxicity, intent and PII. A toggle controls the inference. It ships with business and security dashboards, and its detection rules feed **Entity Analytics**: every alert carries `user.name` and `host.name`, so it adds to that developer's and workstation's risk score. An optional **ML Job Remediator** agent (Elastic Agent Builder) watches the inference models and anomaly detection jobs, explains problems and fixes them with your approval; its job-design advice draws on Rich Collier and Bahaaldine Azarmi's book *Machine Learning with the Elastic Stack*.
 
 > **Upstream:** this integration is proposed to Elastic in [elastic/integrations#22450](https://github.com/elastic/integrations/pull/22450). The upstream copy uses package-namespaced datasets (`claude_code_transcripts.transcript`, `claude_code_transcripts.desktop_log`). This repository keeps `claude_code.transcript` and `claude_desktop.log` so existing deployments keep working.
 
@@ -16,14 +16,15 @@ An Elastic Agent integration (`claude_code_transcripts`) that ships **Claude Cod
 | **Models**: the seven ML models, one slide each: what each is used for, its labels, threshold and memory | [slides](https://iamhowardtheduck.github.io/claude-code-elastic/models/) · [PDF](docs/claude-code-transcripts-models.pdf) · [`deck-models/`](deck-models/) | [slides](https://iamhowardtheduck.github.io/claude-code-elastic/claude/models/) · [PDF](docs/claude/claude-code-transcripts-models.pdf) · [`claude/deck-models/`](claude/deck-models/) | [slides](https://iamhowardtheduck.github.io/gemini-cli-elastic/models/) · [PDF](https://github.com/iamhowardtheduck/gemini-cli-elastic/raw/main/docs/gemini-cli-transcripts-models.pdf) · [`deck-models/`](https://github.com/iamhowardtheduck/gemini-cli-elastic/tree/main/deck-models) |
 | **Full**: the overview, inference and load-test decks in one | [slides](https://iamhowardtheduck.github.io/claude-code-elastic/full/) · [PDF](docs/claude-code-transcripts-full.pdf) · [`deck-full/`](deck-full/) | [slides](https://iamhowardtheduck.github.io/claude-code-elastic/claude/full/) · [PDF](docs/claude/claude-code-transcripts-full.pdf) · [`claude/deck-full/`](claude/deck-full/) | [slides](https://iamhowardtheduck.github.io/gemini-cli-elastic/full/) · [PDF](https://github.com/iamhowardtheduck/gemini-cli-elastic/raw/main/docs/gemini-cli-transcripts-full.pdf) · [`deck-full/`](https://github.com/iamhowardtheduck/gemini-cli-elastic/tree/main/deck-full) |
 
-> This package complements Elastic's official **Claude Code** integration (`claude_code`), which collects Claude Code's OpenTelemetry events and traces. This one reads the on-disk transcripts and the Desktop logs. Both can be installed side by side. Detection rules, a model-pricing table and inference monitoring are available as optional extras.
+> This package complements Elastic's official **Claude Code** integration (`claude_code`), which collects Claude Code's OpenTelemetry events and traces. This one reads the on-disk transcripts and the Desktop logs. Both can be installed side by side. Detection rules, a model-pricing table, inference monitoring and the ML Job Remediator agent are available as optional extras.
 
 ```
 packages/claude_code_transcripts/  the integration (elastic-package source)
   data_stream/transcript/      ~/.claude/projects/**/*.jsonl  -> logs-claude_code.transcript-*
   data_stream/desktop_log/     Claude Desktop main.log, mcp*.log -> logs-claude_desktop.log-*
   data_stream/inference_stats/ optional CEL input: ML deployment + ingest pipeline stats -> metrics-claude_code_transcripts.inference_stats-*
-  kibana/dashboard/            Business Analytics, Security and ML Inference Admin dashboards
+  data_stream/ml_remediation/  ML Job Remediator action log (written by its workflows) -> logs-claude_code_transcripts.ml_remediation-*
+  kibana/dashboard/            Business Analytics, Security, ML Inference Admin and ML Job Health & Remediation dashboards
 extras/                      things a package cannot install (run extras/setup.sh)
   pricing/                     claude-model-pricing lookup index (spend panels)
   inference/                   dense_vector mapping for the prompt embedding
@@ -31,6 +32,7 @@ extras/                      things a package cannot install (run extras/setup.s
   inference-monitoring/        alternative stats collector (Kibana Workflow) and 9 alert rules
   models/models.json           NLP models + fixed sizing used by `extras/setup.sh models` (self-managed)
   models/profiles/adaptive.json  adaptive sizing for Elastic Cloud Hosted / ECE / ECK / Serverless
+  ml-remediator/               ML Job Remediator agent (Agent Builder): inference + anomaly detection health, book knowledge base
 docs/inference-models.md     loading the inference models (script or manual; self-managed, Cloud, Serverless)
 docs/inference-tuning.md     performance sizing and accuracy tuning
 tools/                       semantic threat phrases, vector builder and evaluation (build_semantic.py, eval_semantic.py)
@@ -77,6 +79,29 @@ With Entity Store V2, a user is identified by `user.name` together with `host.id
 
 To use it, enable the rules in **Security > Rules** and turn on entity risk scoring in Kibana under **Security > Manage**, **Entity analytics**. On stacks that use Entity Store V2, risk scoring runs as part of the Entity Store.
 
+## ML Job Remediator agent
+
+[`extras/ml-remediator/`](extras/ml-remediator/) adds an **Elastic Agent Builder agent**, **ML Job Remediator**, for the ML this integration depends on. Ask it in Kibana why prompt inference is slow or an *ML Inference* alert fired, and it answers from the integration's own data:
+
+- **Inference deployments:** state and allocation, request queue backlog, saturation, errors, rejections and timeouts, the 24-hour trend, and the p95 of every prompt inference step for Claude Code and Gemini CLI. It finds the bottleneck model and proposes a fix, such as more allocations or adaptive allocations, and **applies it only after you confirm**.
+- **Anomaly detection jobs** (with Elastic's `kibana-anomaly-detection` Agent Builder bundle): failed jobs, stopped datafeeds, delayed data and memory limits. Safe fixes are automatic, and risky ones ask first.
+- **Grounded in the book.** Its job-design advice (bucket span, detectors, split fields, influencers, `query_delay`, memory) relies on the context of **Rich Collier and Bahaaldine Azarmi's [*Machine Learning with the Elastic Stack*](https://subscription.packtpub.com/book/data/9781788477543/1/ch01lvl1sec03/theory-of-operation)** (Packt, 2019) and cites chapter and page. No book content ships with this repository: you download the PDF with your own Packt access and index it into your cluster.
+
+Every action goes to the package's `ml_remediation` data stream and the **[Claude Code Transcripts] ML Job Health & Remediation** dashboard (both installed with the integration, so Fleet upgrades them), and the agent never deletes models, pipelines, jobs or snapshots.
+
+**Enable it** (Elastic 9.5+, Agent Builder and Workflows on, an LLM connector for Agent Builder, and the **ML inference statistics** input turned on):
+
+```bash
+extras/setup.sh remediator --dry-run     # full agent if Elastic's AD bundle is registered, otherwise the inference skill only
+extras/setup.sh remediator
+# optional: the book (PDF from https://subscription.packtpub.com/book/data/9781788477543/1/ch01lvl1sec03/theory-of-operation,
+# uploaded in Kibana with Machine Learning > Data Visualizer > Upload file)
+extras/setup.sh remediator-book --source-index <uploaded-index> --inference-id .jina-embeddings-v5-text-small
+extras/setup.sh remediator               # re-run to add the book skill
+```
+
+Then open **Agent Builder → ML Job Remediator**. The prerequisites, the AD bundle and the book steps are in [extras/ml-remediator/README.md](extras/ml-remediator/README.md).
+
 ## Deploy
 
 ### Requirements
@@ -91,7 +116,7 @@ Alternatively, download `claude_code_transcripts-<version>.zip` from the GitHub 
 ```bash
 go install github.com/elastic/elastic-package@latest
 cd packages/claude_code_transcripts
-elastic-package lint && elastic-package build      # -> build/packages/claude_code_transcripts-0.2.5.zip
+elastic-package lint && elastic-package build      # -> build/packages/claude_code_transcripts-0.2.7.zip
 ```
 
 ### 2. Upload it to Kibana
@@ -100,10 +125,10 @@ elastic-package lint && elastic-package build      # -> build/packages/claude_co
 curl -X POST "$KIBANA_URL/api/fleet/epm/packages" \
   -H "Authorization: ApiKey $ES_API_KEY" -H 'kbn-xsrf: true' \
   -H 'Content-Type: application/zip' \
-  --data-binary @build/packages/claude_code_transcripts-0.2.5.zip
+  --data-binary @build/packages/claude_code_transcripts-0.2.7.zip
 ```
 
-This installs the index templates, the three ingest pipelines (`logs-claude_code.transcript-<ver>`, `…-inference` and `…-classify`, plus `logs-claude_desktop.log-<ver>`) and the two dashboards. `elastic-package install --zip <file>` does the same against the stack configured for elastic-package.
+This installs the index templates, the three ingest pipelines (`logs-claude_code.transcript-<ver>`, `…-inference` and `…-classify`, plus `logs-claude_desktop.log-<ver>`) and the four dashboards (Business Analytics, Security, ML Inference Admin, ML Job Health & Remediation). `elastic-package install --zip <file>` does the same against the stack configured for elastic-package.
 
 > If you already collect transcripts with **Custom Logs (Filestream)** under the same dataset names, read [Migrating from a Custom Logs setup](#migrating-from-a-custom-logs-setup) first.
 
@@ -130,9 +155,10 @@ extras/setup.sh rules                # 10 detection rules, imported DISABLED; en
 extras/setup.sh inference-mapping    # required before enabling inference
 extras/setup.sh inference-monitoring # stats collector + [ML Inference] Admin dashboard + 9 alert rules (disabled)
 extras/setup.sh all
+extras/setup.sh remediator           # ML Job Remediator agent (Agent Builder); not part of `all`, see "ML Job Remediator agent"
 ```
 
-**Inference monitoring** is built into the package from 0.2.0. Enable the **ML inference statistics** input (CEL) in the integration policy, with an Elasticsearch URL and an API key that has `monitor` and `monitor_ml`; it feeds the **[Claude Code Transcripts] ML Inference Admin** dashboard. `extras/setup.sh inference-monitoring` still installs the 9 alert rules (disabled, without actions) and the older Kibana Workflow collector, which writes to `ml-inference-stats`; use one collector, not both. If you install a package version other than 0.2.5, set `PKG_VERSION` so the workflow watches the right pipeline names.
+**Inference monitoring** is built into the package from 0.2.0. Enable the **ML inference statistics** input (CEL) in the integration policy, with an Elasticsearch URL and an API key that has `monitor` and `monitor_ml`; it feeds the **[Claude Code Transcripts] ML Inference Admin** dashboard. `extras/setup.sh inference-monitoring` still installs the 9 alert rules (disabled, without actions) and the older Kibana Workflow collector, which writes to `ml-inference-stats`; use one collector, not both. If you install a package version other than 0.2.7, set `PKG_VERSION` so the workflow watches the right pipeline names.
 
 ### 5. Enabling inference (optional)
 

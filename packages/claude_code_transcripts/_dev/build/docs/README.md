@@ -1,6 +1,6 @@
 # Claude Code Transcripts
 
-Collects **Claude Code session transcripts** and **Claude Desktop app/MCP logs** with Elastic Agent, maps them to ECS and the `gen_ai.*` fields, redacts secrets at ingest, and can optionally run ML inference (prompt embeddings + NLP classification) on every human prompt.
+Collects **Claude Code session transcripts** and **Claude Desktop app/MCP logs** with Elastic Agent, maps them to ECS and the `gen_ai.*` fields, redacts secrets at ingest, and can optionally run ML inference (prompt embeddings + NLP classification) on every human prompt. An optional ML Job Remediator agent (Agent Builder) monitors and fixes the inference deployments, with advice grounded in Collier and Azarmi's book *Machine Learning with the Elastic Stack*.
 
 ## Data streams
 
@@ -9,6 +9,7 @@ Collects **Claude Code session transcripts** and **Claude Desktop app/MCP logs**
 | `transcript` | `claude_code.transcript` | `~/.claude/projects/**/*.jsonl` (Claude Code CLI, IDE extensions, Desktop "Code" tab, Desktop Cowork sessions) |
 | `desktop_log` | `claude_desktop.log` | Claude Desktop `main.log`, `mcp.log`, `mcp-server-*.log` (Windows, macOS) |
 | `inference_stats` | `claude_code_transcripts.inference_stats` | Optional: Elasticsearch trained-model and ingest-pipeline statistics (CEL input) for the ML Inference Admin dashboard |
+| `ml_remediation` | `claude_code_transcripts.ml_remediation` | Optional: actions taken by the ML Job Remediator agent and its Kibana Workflows (written by the workflows, no agent input) |
 
 ### Transcripts
 One document per conversation line. `event.action` is one of `user-prompt`, `assistant-response`, `tool-use`, `tool-result`, `assistant-thinking`, `subagent-prompt`, `local-command`, `system-notification`. `claude_code.human_prompt: true` marks what a person actually typed.
@@ -264,10 +265,20 @@ With Entity Store V2, a user is identified by `user.name` together with `host.id
 
 To use it, enable the rules in **Security > Rules** and turn on entity risk scoring in Kibana under **Security > Manage**, **Entity analytics**. On stacks that use Entity Store V2, risk scoring runs as part of the Entity Store.
 
+## ML Job Remediator agent (optional)
+The [companion repository](https://github.com/iamhowardtheduck/claude-code-elastic) also has an **Elastic Agent Builder agent**, **ML Job Remediator**, installed with `extras/setup.sh remediator` (Elastic 9.5+, Agent Builder and Workflows enabled, an LLM connector for Agent Builder). Ask it in Kibana why prompt inference is slow or an *ML Inference* alert fired:
+
+- **Inference deployments:** state and allocation, queue backlog, saturation, errors, rejections and timeouts, the 24-hour trend, and the p95 of every prompt inference step (Claude Code, and Gemini CLI if that integration runs too). It names the bottleneck model and changes allocations or adaptive allocations **only after you confirm**.
+- **Anomaly detection jobs**, when Elastic's `kibana-anomaly-detection` Agent Builder bundle is registered: failed jobs, stopped datafeeds, delayed data and memory limits.
+- **Job-design advice grounded in the book.** It relies on the context of Rich Collier and Bahaaldine Azarmi's [*Machine Learning with the Elastic Stack*](https://subscription.packtpub.com/book/data/9781788477543/1/ch01lvl1sec03/theory-of-operation) (Packt, 2019) and cites chapter and page. No book content ships with the integration: download the PDF with your own Packt access, upload it in Kibana (**Machine Learning > Data Visualizer > Upload file**), then run `extras/setup.sh remediator-book --source-index <index> --inference-id <endpoint>` and `extras/setup.sh remediator` again.
+
+Every action is logged to this integration's `ml_remediation` data stream and shown on the **[Claude Code Transcripts] ML Job Health & Remediation** dashboard, and the agent never deletes models, pipelines, jobs or snapshots. Its deployment tools read the **ML inference statistics** input below. See `extras/ml-remediator/README.md` in the repository for the full steps.
+
 ## Dashboards
 - **[Claude Code Transcripts] Business Analytics**: activity, users, projects, models, tokens, estimated spend (needs the `claude-model-pricing` lookup index; load it with `extras/setup.sh pricing` from the [repository](https://github.com/iamhowardtheduck/claude-code-elastic)), topics.
 - **[Claude Code Transcripts] Security**: risky commands, secrets, file and network access, auto-mode blocks and, with inference enabled, classification and semantic threat search.
 - **[Claude Code Transcripts] ML Inference Admin**: is inference keeping up? Deployment queue, throughput, estimated utilisation, errors, end-to-end prompt inference time and ingest lag. Enable the **ML inference statistics** input (CEL) with an Elasticsearch URL and an API key that has `monitor` and `monitor_ml`.
+- **[Claude Code Transcripts] ML Job Health & Remediation**: anomaly detection jobs by state, warnings and errors, documents missed to ingest latency, bucket processing time, model memory, the ML Notifications and ML Inference alerts, and every action the ML Job Remediator agent and its workflows took (from the `ml_remediation` data stream). Empty until you install the agent with `extras/setup.sh remediator`.
 
 ## Requirements
 Elastic Stack 9.4+ and Elastic Agent 9.4+ on the hosts where Claude Code or Claude Desktop run. Claude Code deletes transcripts after `cleanupPeriodDays` (default 30) in `~/.claude/settings.json`.
@@ -297,3 +308,7 @@ POST _security/api_key
 ### ML inference statistics
 
 {{fields "inference_stats"}}
+
+### ML Job Remediator actions
+
+{{fields "ml_remediation"}}

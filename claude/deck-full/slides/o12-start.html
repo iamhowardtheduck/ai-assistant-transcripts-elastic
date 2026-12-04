@@ -5,9 +5,9 @@
 <title>Get started</title>
 <link rel="stylesheet" href="style/eweb.css">
 <style>
-  h1{font-size:64px;line-height:.98;letter-spacing:-2.6px;margin-top:56px}
+  h1{font-size:64px;line-height:.98;letter-spacing:-2.6px;margin-top:28px}
   .steps{margin-top:30px;display:flex;flex-direction:column;max-width:520px;border-top:1px solid var(--ink)}
-  .step{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--line);font-size:14.5px;line-height:1.5;color:var(--char)}
+  .step{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);font-size:14.5px;line-height:1.5;color:var(--char)}
   .step .n{font:600 13px var(--mono);color:var(--blue)}
   .step b{color:var(--ink);font-weight:600}
   code{font-family:var(--mono);font-size:.92em;color:var(--ink)}
@@ -24,6 +24,7 @@
     <div class="step in3"><span class="n">01</span><span>Install <b>Claude Code Transcripts</b> from Fleet (Stack 9.4+, Basic license).</span></div>
     <div class="step in4"><span class="n">02</span><span>Add it to the agent policy for your developer workstations.</span></div>
     <div class="step in5"><span class="n">03</span><span>Optional: run <code>extras/setup.sh</code> to load models, pricing and rules, then flip <b>Enable ML inference</b>.</span></div>
+    <div class="step in6"><span class="n">04</span><span>Optional: <code>extras/setup.sh remediator</code> adds the <b>ML Job Remediator</b> agent, grounded in Collier and Azarmi's book.</span></div>
   </div>
   <div class="cta in6">
     <a class="btn fill" href="https://github.com/elastic/integrations/pull/22450" target="_blank" rel="noopener">elastic/integrations#22450&nbsp;&nbsp;↗</a>
@@ -54,7 +55,7 @@
   sc.label({at: [24, 240, 46 + 7], side: 'l', len: 30, title: '02 · Agent policy', sub: 'workstations', delay: 1.0});
   sc.label({at: [228, 40, 46 + 44], side: 'r', len: 24, title: '03 · Optional ML', sub: 'extras/setup.sh', delay: 1.05});
   sc.label({at: [270, 200, 23], side: 'r', len: 40, title: '01 · Fleet', sub: 'Stack 9.4+', delay: 1.1});
-  sc.label({at: [24, 60, 51], side: 'l', len: 60, title: 'Kibana', sub: '3 dashboards · 10 rules', delay: 1.1});
+  sc.label({at: [24, 60, 51], side: 'l', len: 60, title: 'Kibana', sub: '4 dashboards · 10 rules', delay: 1.1});
   sc.run();
 })();
 </script>

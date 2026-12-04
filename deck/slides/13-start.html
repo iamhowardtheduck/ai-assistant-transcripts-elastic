@@ -7,7 +7,7 @@
 <style>
 h1{font-size:76px;line-height:.96;letter-spacing:-3px;margin-top:80px}
 .steps{margin-top:30px;max-width:500px;list-style:none}
-.steps li{display:grid;grid-template-columns:34px 1fr;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45;color:var(--char)}
+.steps li{display:grid;grid-template-columns:34px 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45;color:var(--char)}
 .steps li:last-child{border-bottom:1px solid var(--line)}
 .steps b{color:var(--ink);font-weight:600}
 .steps .n{font:600 12px var(--mono);color:var(--blue);padding-top:2px}
@@ -24,6 +24,7 @@ h1{font-size:76px;line-height:.96;letter-spacing:-3px;margin-top:80px}
     <li><span class="n">01</span><span>Install <b>Claude Code Transcripts</b> and <b>Gemini CLI Transcripts</b> in Fleet (Stack 9.4+, Basic license).</span></li>
     <li><span class="n">02</span><span>Add them to the agent policy for your developer workstations.</span></li>
     <li><span class="n">03</span><span>Optional: run <span class="mono">extras/setup.sh</span> and gemini-cli-elastic&rsquo;s <span class="mono">extras/setup.sh</span> to load models, pricing and rules, then enable ML inference.</span></li>
+    <li><span class="n">04</span><span>Optional: <span class="mono">extras/setup.sh remediator</span> adds the <b>ML Job Remediator</b> agent, grounded in Collier and Azarmi's book.</span></li>
   </ol>
   <div class="cta in4"><a class="btn fill" href="https://github.com/elastic/integrations/pull/22450" target="_blank" rel="noopener">Claude Code PR&nbsp;&nbsp;↗</a><a class="btn" href="https://github.com/iamhowardtheduck/claude-code-elastic" target="_blank" rel="noopener">Companion repo&nbsp;&nbsp;↗</a></div>
 </div>
@@ -42,7 +43,7 @@ sc.box({x: 72, y: 34, w: 80, d: 80, h: 80, z: 46, c: 'pink', delay: .7, drop: 15
 sc.box({x: 60, y: 22, w: 104, d: 104, h: 104, z: 46, c: 'glass', wire: true, inner: true, stroke: '#343741', delay: .95, drop: 0, snap: false, order: 60});
 sc.label({at: [164, 22, 46 + 90], side: 'r', len: 50, title: 'Claude Code · Gemini CLI', sub: 'Observed', raw: true, delay: 1.2});
 sc.label({at: [250, 26, 46 + 38], side: 'r', len: 30, title: 'Ingest pipeline', sub: 'Parse + redact', delay: 1.25});
-sc.label({at: [270, 170, 16], side: 'r', len: 110, title: 'Elastic', sub: ['5 dashboards', '18 detections'], raw: true, delay: 1.35});
+sc.label({at: [270, 170, 16], side: 'r', len: 110, title: 'Elastic', sub: ['6 dashboards', '18 detections'], raw: true, delay: 1.35});
 const [cx, cy] = sc.P(112, 74, 46);
 const ring = EW.el('ellipse', {cx, cy, rx: 10, ry: 5.8, fill: 'none', stroke: '#F04E98', 'stroke-width': 1.2, opacity: 0}, sc.floor);
 sc.run();

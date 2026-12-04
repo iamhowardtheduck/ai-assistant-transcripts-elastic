@@ -8,8 +8,8 @@
   h1{font-size:50px;max-width:540px}
   .sub{font-size:17px;max-width:500px}
   #pkg{left:72px;top:330px;width:560px;height:300px}
-  .side{position:absolute;left:690px;right:72px;top:96px;display:flex;flex-direction:column;gap:14px;z-index:2}
-  .card{display:flex;flex-direction:column;gap:6px;padding:16px 20px}
+  .side{position:absolute;left:690px;right:72px;top:76px;display:flex;flex-direction:column;gap:10px;z-index:2}
+  .card{display:flex;flex-direction:column;gap:5px;padding:13px 20px}
   .card .k{font:500 11px var(--mono);color:var(--grey);letter-spacing:.02em}
   .card h3{font:600 18px var(--sans);letter-spacing:-.3px}
   .card p{font-size:13px;line-height:1.5;color:var(--char)}
@@ -23,7 +23,7 @@
 <body data-foot="Overview · Data streams">
 <div class="z">
   <div class="eyebrow in1">What it contains</div>
-  <h1 class="in2">Three data streams. <span class="b">One package.</span></h1>
+  <h1 class="in2">Four data streams. <span class="b">One package.</span></h1>
   <p class="sub in3">Transcripts, desktop and MCP logs, and the health of the ML pipeline that enriches them.</p>
 </div>
 <svg id="pkg" class="iso" viewBox="0 0 560 300"></svg>
@@ -31,6 +31,7 @@
   <div class="card hot in3"><span class="k">claude_code_transcripts.transcript</span><h3>Session transcripts</h3><p>One document per conversation line from the CLI, the VS Code and JetBrains extensions, the Desktop Code tab and Cowork. Covers prompts, responses, thinking, tool calls and results, subagents, and token usage.</p><div class="chips"><span class="chip on">200+ fields</span><span class="chip" style="text-transform:none">event.id = _id</span></div></div>
   <div class="card in4"><span class="k">claude_code_transcripts.desktop_log</span><h3>Desktop and MCP logs</h3><p><code>main.log</code>, <code>mcp.log</code> and <code>mcp-server-*.log</code> on Windows and macOS. Parses MCP requests, responses and notifications into server, method and outcome.</p></div>
   <div class="card opt in5"><span class="k">claude_code_transcripts.inference_stats · optional</span><h3>ML inference stats</h3><p>CEL input that polls trained-model and ingest-pipeline stats every minute, so you can tell whether inference is keeping up.</p></div>
+  <div class="card opt in6"><span class="k">claude_code_transcripts.ml_remediation · optional</span><h3>ML Job Remediator actions</h3><p>Written by the remediator's workflows, not by Elastic Agent: every fix, escalation and deployment change, for the ML Job Health dashboard.</p></div>
 </div>
 <script src="style/eweb.js"></script>
 <script src="/js/fuckslides.js"></script>

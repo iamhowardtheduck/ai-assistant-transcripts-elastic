@@ -6,15 +6,15 @@
 <link rel="stylesheet" href="style/eweb.css">
 <style>
 .cols{display:grid;z-index:2;position:relative}
-.col{padding:0 22px;border-left:1px solid var(--ink);display:flex;flex-direction:column}
+.col{padding:0 16px;border-left:1px solid var(--ink);display:flex;flex-direction:column}
 .col:first-child{padding-left:0;border-left:0}
 .col:last-child{padding-right:0}
 .col .tag{margin-bottom:12px}
 
 h1{font-size:46px}
-.cols{position:absolute;left:72px;right:72px;top:236px;bottom:80px;grid-template-columns:repeat(4,1fr)}
+.cols{position:absolute;left:72px;right:72px;top:236px;bottom:80px;grid-template-columns:repeat(5,1fr)}
 .big{display:flex;align-items:flex-end;gap:12px;height:90px}
-.big .stat{font-size:68px;letter-spacing:-2.5px}
+.big .stat{font-size:58px;letter-spacing:-2px}
 .big .post{font-size:13px;line-height:1.35;color:var(--char);padding-bottom:10px}
 .ds{font:500 10.5px var(--mono);color:var(--blue);margin-top:14px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
@@ -27,7 +27,7 @@ h1{font-size:46px}
 <body data-foot="Claude Code + Gemini CLI Transcripts · Data streams">
 <div class="z">
   <div class="eyebrow in1">What it contains</div>
-  <h1 class="in2">Four data streams. <span class="b">Two packages.</span></h1>
+  <h1 class="in2">Five data streams. <span class="b">Two packages.</span></h1>
 </div>
 <div class="cols">
   <div class="col in3">
@@ -57,6 +57,13 @@ h1{font-size:46px}
     <div class="ds">claude_code_transcripts.<wbr>inference_stats</div>
     <div class="chips"><span class="chip">trained models</span><span class="chip">ingest pipelines</span></div>
     <div class="how"><p><b>Is inference keeping up?</b> A CEL input polls model and pipeline stats for the admin dashboard.</p></div>
+  </div>
+  <div class="col in6">
+    <div class="tag">05 · ML Job Remediator <span class="opt">· optional</span></div>
+    <div class="big"><span class="stat" data-n="15">15</span><span class="post">fields per<br>action</span></div>
+    <div class="ds">claude_code_transcripts.<wbr>ml_remediation</div>
+    <div class="chips"><span class="chip">workflows</span><span class="chip">agent</span></div>
+    <div class="how"><p><b>What did automation do?</b> The remediator logs every fix, escalation and deployment change. No agent input.</p></div>
   </div>
 </div>
 <script src="style/eweb.js"></script>
